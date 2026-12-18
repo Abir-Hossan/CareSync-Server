@@ -21,7 +21,8 @@ export async function initialize(db:Db){
     store.users.createIndexes([
       {key:{normalizedEmail:1},unique:true},{key:{role:1,accountStatus:1}},
       {key:{accountStatus:1}},{key:{resetHash:1},unique:true,sparse:true},
-      {key:{resetExpires:1}}
+      {key:{resetExpires:1}},
+      {key:{bootstrapAdmin:1},unique:true,partialFilterExpression:{bootstrapAdmin:true}}
     ]),
     store.doctors.createIndex({userId:1},{unique:true}),
     store.operators.createIndex({userId:1,clinicId:1},{unique:true}),

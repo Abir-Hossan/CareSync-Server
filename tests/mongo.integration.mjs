@@ -1,6 +1,9 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {spawnSync} from 'node:child_process'
+import {readFileSync} from 'node:fs'
+import {parseEnv} from 'node:util'
 import {MongoClient} from 'mongodb'
 import {initialize} from '../src/database.ts'
 import {register,login,identify,requestReset,reset} from '../src/auth.ts'
@@ -15,6 +18,18 @@ test('MongoDB startup, unique indexes, relationships, atomic recovery and expiry
   t.after(async()=>{try{await db.dropDatabase()}finally{await client.close()}})
   const store=await initialize(db)
   const password=randomUUID()+'Aa'
+  const {version}=await db.command({buildInfo:1})
+  t.diagnostic('MongoDB '+version)
+  const bootstrap=email=>{
+    const result=spawnSync(process.execPath,['src/bootstrap.ts'],{
+      env:{...process.env,...parseEnv(readFileSync('.env.example','utf8')),NODE_ENV:'test',
+        MONGODB_URI:uri,MONGODB_DB_NAME:db.databaseName,CARESYNC_BOOTSTRAP:'first-admin'},
+      input:JSON.stringify({fullName:'Bootstrap Test',email,password}),timeout:20000})
+    return result.status
+  }
+  assert.equal(bootstrap('admin@example.org'),0)
+  assert.equal(bootstrap('another@example.org'),1)
+  assert.equal(await store.users.countDocuments({role:'ADMIN'}),1)
   const input={email:'local@example.org',password,fullName:'Test User'}
   const results=await Promise.allSettled([register(store,input),register(store,{...input,email:input.email.toUpperCase()})])
   assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
@@ -27,6 +42,9 @@ test('MongoDB startup, unique indexes, relationships, atomic recovery and expiry
   await assign(store,place._id,{userId:operator.id})
   await assign(store,place._id,{userId:operator.id})
   assert.equal(await store.operators.countDocuments(),1)
+  const doctor=await register(store,{...input,email:'doctor@example.org',role:'DOCTOR'})
+  await review(store,randomUUID(),doctor.id,{accountStatus:'active'})
+  assert.equal(await store.doctors.countDocuments({userId:doctor.id}),1)
   const {email}=input
   const {raw}=await login(store,{email,password},60000)
   assert.ok(await identify(store,raw))
@@ -38,4 +56,23 @@ test('MongoDB startup, unique indexes, relationships, atomic recovery and expiry
   assert.equal(await identify(store,raw),null)
   const expired=await login(store,{email,password:password+'B'},-1)
   assert.equal(await identify(store,expired.raw),null)
+  const expected={
+    users:[[{normalizedEmail:1},{unique:true}],[{accountStatus:1}],[{role:1,accountStatus:1}],
+      [{resetHash:1},{unique:true,sparse:true}],[{resetExpires:1}],
+      [{bootstrapAdmin:1},{unique:true,partialFilterExpression:{bootstrapAdmin:true}}]],
+    doctorProfiles:[[{userId:1},{unique:true}]],clinics:[],
+    clinicOperators:[[{userId:1,clinicId:1},{unique:true}],[{clinicId:1}]],
+    sessions:[[{userId:1}],[{expiresAt:1},{expireAfterSeconds:0}]]
+  }
+  const names=(await db.listCollections().toArray()).map(c=>c.name)
+  for(const [name,specs] of Object.entries(expected)){
+    assert.ok(names.includes(name),name)
+    const indexes=await db.collection(name).indexes()
+    for(const [key,options] of [[{_id:1}],...specs]){
+      const index=indexes.find(i=>JSON.stringify(i.key)===JSON.stringify(key))
+      assert.ok(index,name+' missing '+JSON.stringify(key))
+      for(const [k,v] of Object.entries(options||{}))assert.deepEqual(index[k],v)
+    }
+    t.diagnostic(name+' verified '+indexes.map(i=>i.name).join(', '))
+  }
 })

@@ -14,7 +14,7 @@ export const registration=z.strictObject({fullName:name,email,password,
 const times={createdAt:z.date(),updatedAt:z.date()}
 export const user=z.strictObject({_id:id,normalizedEmail:email,fullName:name,role,accountStatus:status,
   dateOfBirth:z.iso.date().optional(),emailVerified:z.boolean(),passwordHash:z.string().min(64),
-  version:z.number().int().nonnegative(),lastLoginAt:z.date().optional(),
+  bootstrapAdmin:z.literal(true).optional(),version:z.number().int().nonnegative(),lastLoginAt:z.date().optional(),
   resetHash:z.string().length(64).optional(),resetExpires:z.date().optional(),...times})
 export type User=z.infer<typeof user>
 export const doctor=z.strictObject({_id:id,userId:id,professionalName:name,

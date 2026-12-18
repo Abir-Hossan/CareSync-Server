@@ -30,11 +30,15 @@ async function hash(message:string,salt=randomBytes(16).toString('hex')){
   return 'argon2id-v1:'+salt+':'+key.toString('hex')
 }
 export async function register(store:Store,input:unknown,bootstrap=false){
-  const data=registration.parse(input)
-  const role=bootstrap?'ADMIN':data.role
+  const data=bootstrap
+    ? {...registration.pick({email:true,fullName:true,password:true}).parse(input),role:'ADMIN' as const}
+    : registration.parse(input)
+  if(bootstrap && await store.users.findOne({role:'ADMIN'}))
+    throw new Problem(409,'Administrator already exists')
+  const {role}=data
   const now=new Date()
   const account=user.parse({_id:randomUUID(),fullName:data.fullName,normalizedEmail:data.email,
-    dateOfBirth:data.dateOfBirth,role,accountStatus:role==='PATIENT'||bootstrap?'active':'pending',
+    ...(bootstrap?{bootstrapAdmin:true}:{dateOfBirth:'dateOfBirth' in data?data.dateOfBirth:undefined}),role,accountStatus:role==='PATIENT'||bootstrap?'active':'pending',
     passwordHash:await hash(data.password),version:0,emailVerified:false,createdAt:now,updatedAt:now})
   try{await store.users.insertOne(account)}
   catch(e){

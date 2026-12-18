@@ -3,6 +3,7 @@ import {connect} from './database.ts'
 import {register} from './auth.ts'
 
 async function bootstrap(){
+  if(process.env.CARESYNC_BOOTSTRAP!=='first-admin')throw Error('Bootstrap disabled')
   if(process.stdin.isTTY) throw Error('Use protected stdin')
   let data=''
   for await(const chunk of process.stdin){ data+=chunk;if(data.length>4096)throw Error('Invalid input') }

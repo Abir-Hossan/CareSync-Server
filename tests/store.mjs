@@ -7,7 +7,7 @@ function collection(){
   const rows=[]
   const find=q=>rows.find(r=>matches(r,q))
   function insert(row){
-    if(rows.some(v=>v._id===row._id || (row.normalizedEmail&&v.normalizedEmail===row.normalizedEmail)))
+    if(rows.some(v=>v._id===row._id || (row.bootstrapAdmin && v.bootstrapAdmin) || (row.normalizedEmail&&v.normalizedEmail===row.normalizedEmail)))
       throw Object.assign(Error('duplicate'),{code:11000})
     rows.push(clone(row))
   }
@@ -23,7 +23,7 @@ function collection(){
     for(const [k,v] of Object.entries(ops.$inc||{}))row[k]+=v
     return options.returnDocument==='after'?clone(row):prev
   }
-  return {rows,insertOne:insert,findOne:q=>clone(find(q)??null),findOneAndUpdate:update,updateOne:update,
+  return {rows,countDocuments:()=>rows.length,insertOne:insert,findOne:q=>clone(find(q)??null),findOneAndUpdate:update,updateOne:update,
     deleteOne(q){const i=rows.findIndex(r=>matches(r,q));if(i>=0)rows.splice(i,1)},
     find(q){return {sort(){return this},limit(n){return {toArray:()=>clone(rows.filter(r=>matches(r,q)).slice(0,n))}}}}
   }

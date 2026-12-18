@@ -4,6 +4,7 @@ import {once} from 'node:events'
 import {randomUUID} from 'node:crypto'
 import {parseEnv} from 'node:util'
 import {readFileSync} from 'node:fs'
+import {liveStore} from './live.mjs'
 import {memory} from './store.mjs'
 import {config} from '../src/config.ts'
 import {createApp} from '../src/app.ts'
@@ -15,7 +16,7 @@ const origin=env.CLIENT_URL
 const password=randomUUID()+'Aa'
 const person=(role='PATIENT',email='test@example.org')=>({fullName:'Test User',email,password,role})
 async function setup(t,production=false){
-  const store=memory(),mail=[]
+  const store=process.env.CARESYNC_LIVE==='1'?await liveStore(t):memory(),mail=[]
   const server=createApp({...config(env),production,level:'error'},store,async(email,link)=>{mail.push({email,link})}).listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(()=>server.close())
@@ -24,7 +25,7 @@ async function setup(t,production=false){
       method,headers:{origin,cookie,'Content-Type':'application/json','X-CareSync':'1',...extra},
       body:body?JSON.stringify(body):undefined})
     const text=await response.text()
-    assert.doesNotMatch(text,/passwordHash|resetHash|resetExpires|argon2id|mongodb:|sessionId/i)
+    assert.doesNotMatch(text,/passwordHash|resetHash|resetExpires|argon2id|mongodb:|sessionId|bootstrapAdmin|reset#token=|\"token\"/i)
     assert.ok(!text.includes(password))
     return {status:response.status,...(text?JSON.parse(text):{}),headers:response.headers,
       cookie:response.headers.get('set-cookie')?.split(';')[0]}
@@ -32,6 +33,21 @@ async function setup(t,production=false){
   const login=async(email='test@example.org',pw=password)=>call('auth/login',{email,password:pw})
   return {store,mail,call,login}
 }
+
+test('one-time bootstrap excludes role input and concurrent additional admins',async t=>{
+  const {store,login,call}=await setup(t)
+  const input={email:'first@example.org',fullName:'Initial Administrator',password}
+  await assert.rejects(register(store,{...input,role:'ADMIN'},true))
+  const provision=email=>register(store,{...input,email},true)
+  const attempts=await Promise.allSettled([provision(input.email),provision('second@example.org')])
+  assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1)
+  assert.equal(attempts.find(x=>x.status==='rejected').reason.status,409)
+  await assert.rejects(provision('third@example.org'),{status:409})
+  assert.equal(await store.users.countDocuments(),1)
+  const admin=await store.users.findOne({role:'ADMIN'})
+  const {cookie}=await login(admin.normalizedEmail)
+  assert.equal((await call('admin/applications',null,cookie)).status,200)
+})
 
 test('strict model and environment validation',()=>{
   for(const model of [doctor,user,clinic,membership])assert.equal(model.safeParse({_id:'bad'}).success,false)
@@ -47,9 +63,9 @@ test('registration, normalization, duplicate, injection and mass assignment',asy
     assert.equal((await call('auth/register',{...person(),...patch})).status,400)
   const results=await Promise.all([person(),person('PATIENT',' TEST@Example.Org ')].map(p=>call('auth/register',p)))
   assert.deepEqual(results.map(x=>x.status).sort(),[201,409])
-  assert.equal(store.users.rows.length,1)
-  assert.equal(store.users.rows[0].normalizedEmail,'test@example.org')
-  assert.match(store.users.rows[0].passwordHash,/^argon2id-v1:/)
+  assert.equal(await store.users.countDocuments(),1)
+  assert.equal((await store.users.findOne({})).normalizedEmail,'test@example.org')
+  assert.match((await store.users.findOne({})).passwordHash,/^argon2id-v1:/)
 })
 test('session lifecycle, generic errors and account state',async t=>{
   const {store,call,login}=await setup(t)
@@ -63,14 +79,14 @@ test('session lifecycle, generic errors and account state',async t=>{
   assert.equal((await call('auth/me?role=ADMIN',null,cookie)).status,400)
   assert.equal((await call('auth/me',null,'caresync='+'a'.repeat(43))).status,401)
   assert.equal((await call('auth/me',null,'caresync=bad')).status,401)
-  assert.equal(store.sessions.rows[0]._id,digest(cookie.split('=')[1]))
+  assert.equal((await store.sessions.findOne({}))._id,digest(cookie.split('=')[1]))
   const out=await call('auth/logout',{},cookie)
   assert.match(out.headers.get('set-cookie'),/Expires=Thu, 01 Jan 1970/)
   assert.equal((await call('auth/me',null,cookie)).status,401)
   const next=await login()
-  store.sessions.rows[0].expiresAt=new Date(0)
+  await store.sessions.updateOne({},{$set:{expiresAt:new Date(0)}})
   assert.equal((await call('auth/me',null,next.cookie)).status,401)
-  store.users.rows[0].accountStatus='suspended'
+  await store.users.updateOne({},{$set:{accountStatus:'suspended'}})
   assert.equal((await login()).message,unknown.message)
 })
 test('private reset requests, expiry, concurrent single use and all-session revocation',async t=>{
@@ -83,9 +99,9 @@ test('private reset requests, expiry, concurrent single use and all-session revo
   assert.equal(miss.status,202)
   assert.equal((await ask(email)).data,miss.data)
   const token=()=>mail.at(-1).link.split('#token=')[1]
-  assert.equal(store.users.rows[0].resetHash,digest(token()))
+  assert.equal((await store.users.findOne({})).resetHash,digest(token()))
   const change=()=>call('auth/reset-password',{token:token(),password:password+'x'})
-  store.users.rows[0].resetExpires=new Date(0)
+  await store.users.updateOne({},{$set:{resetExpires:new Date(0)}})
   assert.equal((await change()).status,400)
   await ask(email)
   assert.deepEqual((await Promise.all([change(),change()])).map(x=>x.status).sort(),[200,400])
@@ -110,6 +126,7 @@ test('four roles and anonymous access across all protected endpoints',async t=>{
   const {store,call,login}=await setup(t)
   const add=async role=>{
     const input=person(role==='ADMIN'?'PATIENT':role,role.toLowerCase()+'@example.org')
+    if(role==='ADMIN')delete input.role
     const profile=await register(store,input,role==='ADMIN')
     return {...input,id:profile.id}
   }
