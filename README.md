@@ -19,4 +19,3 @@ Theme and PNG assets belong to the client. This service returns JSON only.
 ## Release limitations
 
 The Phase 00 audit, integration handoff and original brief were unavailable. Reconcile these before starting Phase 02. The offline cache supplied deprecated ESLint 9.39.5. Upgrade and audit dependencies with registry access before deployment. Only Windows x64 was tested.
-
