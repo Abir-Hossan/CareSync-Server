@@ -7,6 +7,8 @@ Phase 01 milestone assignments are provisional until the Phase 00 plan is recove
 | S01 | API scaffold | Express, liveness, configuration, CORS and shutdown | f859564dbef56d5348a921f3fcf944a4f2de8f49 | npm ci offline, typecheck, lint, build, HTTP tests and compiled smoke test | PASS locally |
 | S02 | Verification record | Ledger and final whitespace cleanup | 10c4e85d9ce47834b8a175a1af6ef370d4d47ef6 | Git diff and milestone object check | PASS locally |
 | S03 | Account foundation | MongoDB storage, sessions, recovery, permissions and tests | 58e9920de6cdb190ee542324e2f9eab23791cd34 | Static checks, build and 12 local tests passed | Live MongoDB blocked |
-| S04 | Acceptance | Architecture, API, security and test guides | git log -1 --format=%H --grep=S04: | Documentation and Git checks | Phase 02 partial |
+| S04 | Acceptance | Architecture, API, security and test guides | c7fd5e0a0cee7f105767d7fa87c7a3325a048872 | Documentation and Git checks | Phase 02 partial |
+| S05 | Phase 02B | First-admin guard, live HTTP matrix and index assertions | d8a12fcdc353db3a2d20a9b324952860ddb8f5fd | 13 isolated passes, build and static checks passed | MongoDB blocked |
+| S06 | Phase 02B evidence | Acceptance, security and database verification guides | git log -1 --format=%H --grep=S06: | Evidence review | Partial |
 
 Publication blocked by DNS. Client C04 is recorded in the [acceptance report](../PHASE_02_ACCEPTANCE_REPORT.md).

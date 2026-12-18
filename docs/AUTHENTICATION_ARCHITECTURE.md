@@ -8,6 +8,10 @@ Forgot-password returns a generic acknowledgement. The delivery adapter posts JS
 
 ## Provisioning
 
-After build, a trusted database operator can run node --env-file=.env dist/bootstrap.js with one JSON object containing fullName, email and password piped to stdin from a secret manager. Keep credentials out of command arguments and history. No admin was seeded. Protect shell and database access.
+After build, a trusted database operator must set CARESYNC_BOOTSTRAP=first-admin only for the provisioning process and run node --env-file=.env dist/bootstrap.js with one JSON object containing fullName, email and password piped to stdin from a secret manager. Keep credentials out of command arguments and history. No admin was seeded. Protect shell and database access.
 
 An administrator reviews pending applications and checks professional credentials externally before activation. Doctor activation first upserts a verified profile then updates account status against the current version. These writes are separate. Reconcile an orphaned profile after interruption and always check active status. Status changes revoke sessions and recovery. Activate operators before assigning them to active clinics. No general clinic access follows from approval.
+
+## Phase 02B verification
+
+Bootstrap is disabled by default. Keep the opt-in out of the application environment. It prevents accidental use. Authorization depends on restricting shell and database credentials. The CLI accepts only fullName, email and password via protected stdin. An existing ADMIN blocks further bootstrap, even with a different email. Concurrent first attempts compete for a unique bootstrap marker. Neither marker nor password hash is returned. The isolated service test passed. The live CLI test is pending.

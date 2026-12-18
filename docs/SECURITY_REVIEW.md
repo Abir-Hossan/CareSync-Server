@@ -9,3 +9,9 @@
 ## Open risks
 
 No live MongoDB verification, deployment TLS check, production mail test, external security review or fresh dependency audit. Email ownership, MFA, external identity providers and automated license checks remain outside this implementation. Do not treat local tests as clearance to handle clinical data.
+
+## Phase 02B verification
+
+The prior CLI could create more administrators when supplied different emails. S05 requires explicit process opt-in, checks existing administrators and adds a partial unique bootstrap marker for races. Two concurrent attempts plus a later retry produced one administrator in isolated tests. MongoDB enforcement and compiled deployment remain unverified.
+
+Isolated HTTP assertions covered response redaction, invalid credentials, strict fields, login throttling, origin and custom headers, production cookie attributes, invalid TLS options, reset hashing, single use and session revocation. The test sink verified local provider transport only. No external provider credentials were configured. HTTPS termination, proxy behavior, delivery and production settings remain unverified. No production readiness claim.

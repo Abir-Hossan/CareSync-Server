@@ -42,3 +42,14 @@ Publication BLOCKED. Normal pushes returned the following errors.
 ## Next decision
 
 Run the isolated live database suite, validate production cookie and recovery delivery, review dependencies and reconcile the missing project documents before sign-off. After acceptance, consider verified specialist directory and profile reads for Phase 03. No booking, payment, consultation, dashboard or AI workflow was started.
+
+## Phase 02B verification
+
+**PARTIALLY COMPLETED.** This section supersedes the earlier results. See [test evidence](AUTHENTICATION_TEST_REPORT.md) and [security review](SECURITY_REVIEW.md).
+
+- Baseline clean main branches, Client C04 and Server S04. No upstream tracking. Client C05 219b8806d76c5cbf1272097639bf9a2792ab11d7 and Server S05 d8a12fcdc353db3a2d20a9b324952860ddb8f5fd preserve history. S06 records this review.
+- No accessible mongod executable, process, Server .env or TEST_MONGODB_URI. Windows service enumeration was denied. TCP 127.0.0.1:27017 returned ECONNREFUSED. Docker CLI 29.10.1 was present but both engine pipes were unavailable. Startup failed and image/container inventory was inaccessible. fastdl.mongodb.org did not resolve.
+- BLOCKED for live connection, version, collections, index verification, durable registration and login, logout revocation, reset races, account status, doctor and clinic access, bootstrap CLI and database-backed browser flows. No actual database metadata was obtained.
+- PASS locally for both builds, lint and TypeScript, 13 isolated Server tests, three Client groups and Chromium identity flow. Production HTTPS and real email remain unverified. No screen redesign.
+- GitHub DNS returned No such host is known. HTTPS curl and both fetches failed with Could not resolve host: github.com. Git Credential Manager was configured but authentication could not be established. Independent branch searches returned no matching main branch. Remote history and SHAs are unknown. No push attempted during 02B.
+- Phase 03 remains on hold.

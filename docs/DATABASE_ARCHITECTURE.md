@@ -13,3 +13,17 @@ See src/database.ts, src/config.ts and src/models.ts. Use MONGODB_URI and MONGOD
 Strict application schemas validate writes. MongoDB foreign keys and collection validators are absent. Creation uses UUIDs except for sessions. Check existing data for duplicates before rollout. TTL cleanup is asynchronous, so authorization checks expiry independently. Reset data stays on the user for atomic consumption and password replacement. A ten-minute cleanup unsets expired fields. A TTL index here would delete accounts.
 
 Index definitions are in code. Installation on a real server remains unverified.
+
+## Phase 02B verification
+
+No live server version or collection metadata could be obtained. The Node driver dependency is not the server version. A new partial unique users index on bootstrapAdmin applies only to true. It serializes concurrent first-admin inserts without imposing a role-wide unique constraint.
+
+tests/mongo.integration.mjs now requests buildInfo, lists collections and compares actual index keys and options for all five collections, including unique, sparse, partial and TTL options. The checks run after inserts because clinics is lazily created. Test connection failed before these operations. A TTL definition alone would not establish physical deletion timing.
+
+Use an isolated MongoDB service. Where Docker Engine is available, an example disposable setup in PowerShell is
+
+    docker run --rm -d --name caresync-phase02b-test -p 127.0.0.1:27028:27017 mongo:8.0
+    $env:TEST_MONGODB_URI='mongodb://127.0.0.1:27028'
+    npm run test:mongo
+
+Run the Client live suite in the same environment. Only stop the disposable container you created. No existing volumes are required. This example was not run here. Each live suite generates its own random test database and cleans up only that database. Do not set TEST_MONGODB_URI to a production service.
