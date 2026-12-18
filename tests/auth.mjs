@@ -1,0 +1,187 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+import {randomUUID} from 'node:crypto'
+import {parseEnv} from 'node:util'
+import {readFileSync} from 'node:fs'
+import {memory} from './store.mjs'
+import {config} from '../src/config.ts'
+import {createApp} from '../src/app.ts'
+import {register,digest} from '../src/auth.ts'
+import {doctor,user,clinic,membership} from '../src/models.ts'
+
+const env=parseEnv(readFileSync('.env.example','utf8'))
+const origin=env.CLIENT_URL
+const password=randomUUID()+'Aa'
+const person=(role='PATIENT',email='test@example.org')=>({fullName:'Test User',email,password,role})
+async function setup(t,production=false){
+  const store=memory(),mail=[]
+  const server=createApp({...config(env),production,level:'error'},store,async(email,link)=>{mail.push({email,link})}).listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  async function call(path,body,cookie='',method=body?'POST':'GET',extra={}){
+    const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,{
+      method,headers:{origin,cookie,'Content-Type':'application/json','X-CareSync':'1',...extra},
+      body:body?JSON.stringify(body):undefined})
+    const text=await response.text()
+    assert.doesNotMatch(text,/passwordHash|resetHash|resetExpires|argon2id|mongodb:|sessionId/i)
+    assert.ok(!text.includes(password))
+    return {status:response.status,...(text?JSON.parse(text):{}),headers:response.headers,
+      cookie:response.headers.get('set-cookie')?.split(';')[0]}
+  }
+  const login=async(email='test@example.org',pw=password)=>call('auth/login',{email,password:pw})
+  return {store,mail,call,login}
+}
+
+test('strict model and environment validation',()=>{
+  for(const model of [doctor,user,clinic,membership])assert.equal(model.safeParse({_id:'bad'}).success,false)
+  for(const change of [{MONGODB_URI:''},{MONGODB_DB_NAME:'a.b'},{PASSWORD_RESET_TTL:'0'},
+    {SESSION_TTL_SECONDS:'90000'},{NODE_ENV:'production',ALLOWED_ORIGINS:'https://ui.example',CLIENT_URL:'https://ui.example'}])
+    assert.throws(()=>config({...env,...change}))
+})
+
+test('registration, normalization, duplicate, injection and mass assignment',async t=>{
+  const {store,call}=await setup(t)
+  for(const patch of [{role:'ADMIN'},{verified:true},{userId:randomUUID()},{email:'not-valid'},
+    {password:'aB1'},{email:{$ne:null}},{fullName:'<script>'},{accountStatus:'active'}])
+    assert.equal((await call('auth/register',{...person(),...patch})).status,400)
+  const results=await Promise.all([person(),person('PATIENT',' TEST@Example.Org ')].map(p=>call('auth/register',p)))
+  assert.deepEqual(results.map(x=>x.status).sort(),[201,409])
+  assert.equal(store.users.rows.length,1)
+  assert.equal(store.users.rows[0].normalizedEmail,'test@example.org')
+  assert.match(store.users.rows[0].passwordHash,/^argon2id-v1:/)
+})
+test('session lifecycle, generic errors and account state',async t=>{
+  const {store,call,login}=await setup(t)
+  await call('auth/register',person())
+  const unknown=await login('missing@example.org')
+  assert.equal(unknown.status,401)
+  assert.equal((await login(undefined,'wrong')).message,unknown.message)
+  const {cookie,headers}=await login()
+  assert.match(headers.get('set-cookie'),/HttpOnly.*SameSite=Lax/)
+  assert.equal((await call('auth/me',null,cookie)).data.role,'PATIENT')
+  assert.equal((await call('auth/me?role=ADMIN',null,cookie)).status,400)
+  assert.equal((await call('auth/me',null,'caresync='+'a'.repeat(43))).status,401)
+  assert.equal((await call('auth/me',null,'caresync=bad')).status,401)
+  assert.equal(store.sessions.rows[0]._id,digest(cookie.split('=')[1]))
+  const out=await call('auth/logout',{},cookie)
+  assert.match(out.headers.get('set-cookie'),/Expires=Thu, 01 Jan 1970/)
+  assert.equal((await call('auth/me',null,cookie)).status,401)
+  const next=await login()
+  store.sessions.rows[0].expiresAt=new Date(0)
+  assert.equal((await call('auth/me',null,next.cookie)).status,401)
+  store.users.rows[0].accountStatus='suspended'
+  assert.equal((await login()).message,unknown.message)
+})
+test('private reset requests, expiry, concurrent single use and all-session revocation',async t=>{
+  const {store,call,mail,login}=await setup(t)
+  const {email}=person()
+  await call('auth/register',person())
+  const sessions=[await login(),await login()]
+  const ask=email=>call('auth/forgot-password',{email})
+  const miss=await ask('missing@example.org')
+  assert.equal(miss.status,202)
+  assert.equal((await ask(email)).data,miss.data)
+  const token=()=>mail.at(-1).link.split('#token=')[1]
+  assert.equal(store.users.rows[0].resetHash,digest(token()))
+  const change=()=>call('auth/reset-password',{token:token(),password:password+'x'})
+  store.users.rows[0].resetExpires=new Date(0)
+  assert.equal((await change()).status,400)
+  await ask(email)
+  assert.deepEqual((await Promise.all([change(),change()])).map(x=>x.status).sort(),[200,400])
+  for(const s of sessions)assert.equal((await call('auth/me',null,s.cookie)).status,401)
+  assert.equal((await login()).status,401)
+  assert.equal((await login(email,password+'x')).status,200)
+})
+test('CSRF, credentialed preflight, CORS and rate limiting',async t=>{
+  const {call,login}=await setup(t)
+  for(const headers of [{origin:'https://denied.example'},{origin:''},{'X-CareSync':''}]){
+    assert.equal((await call('auth/register',person(),'','POST',headers)).status,403)
+  }
+  const pre=await call('auth/login',null,'','OPTIONS',{'Access-Control-Request-Method':'POST'})
+  assert.equal(pre.status,204)
+  assert.equal(pre.headers.get('access-control-allow-credentials'),'true')
+  assert.equal(pre.headers.get('access-control-allow-origin'),origin)
+  for(let i=0;i<10;i++)assert.equal((await login()).status,401)
+  assert.equal((await login()).status,429)
+})
+
+test('four roles and anonymous access across all protected endpoints',async t=>{
+  const {store,call,login}=await setup(t)
+  const add=async role=>{
+    const input=person(role==='ADMIN'?'PATIENT':role,role.toLowerCase()+'@example.org')
+    const profile=await register(store,input,role==='ADMIN')
+    return {...input,id:profile.id}
+  }
+  const admin=await add('ADMIN'),patient=await add('PATIENT'),doctor=await add('DOCTOR'),operator=await add('CLINIC_OPERATOR')
+  const root=(await login(admin.email)).cookie
+  const patch=(path,body,cookie)=>call(path,body,cookie,'PATCH')
+  const status=id=>'admin/users/'+id+'/status'
+  for(const u of [operator,doctor]){
+    assert.equal((await login(u.email)).status,401)
+    assert.equal((await patch(status(u.id),{accountStatus:'active'},root)).status,200)
+  }
+  const cookies=['',(await login(patient.email)).cookie,(await login(doctor.email)).cookie,(await login(operator.email)).cookie,root]
+  const make=cookie=>call('admin/clinics',{name:'Test clinic',description:'Test'},cookie)
+  const clinic=(await make(root)).data,other=(await make(root)).data
+  const assign=(cookie,userId=operator.id)=>call('admin/clinics/'+clinic._id+'/operators',{userId},cookie)
+  assert.equal((await assign(root,patient.id)).status,404)
+  assert.equal((await assign(root)).status,200)
+  const cases=[
+    [c=>call('auth/me',null,c),[401,200,200,200,200]],
+    [c=>patch('auth/me',{fullName:'Updated Name'},c),[401,200,200,200,200]],
+    [c=>patch('doctors/'+doctor.id,{biography:'Profile'},c),[401,403,200,403,200]],
+    [c=>patch('clinics/'+clinic._id,{description:'Updated'},c),[401,403,403,200,200]],
+    [c=>call('admin/applications',null,c),[401,403,403,403,200]],
+    [make,[401,403,403,403,201]],[c=>assign(c),[401,403,403,403,200]],
+    [c=>patch(status(patient.id),{accountStatus:'suspended'},c),[401,403,403,403,200]]
+  ]
+  for(const [run,expected] of cases){
+    for(const [i,c] of cookies.entries())assert.equal((await run(c)).status,expected[i])
+  }
+  assert.equal((await call('auth/me',null,cookies[1])).status,401)
+  assert.equal((await patch('doctors/'+admin.id,{biography:'X'},cookies[2])).status,403)
+  assert.equal((await patch('doctors/'+doctor.id,{biography:'X',verificationStatus:'verified'},cookies[2])).status,400)
+  assert.equal((await patch('auth/me',{fullName:'Spoof',userId:admin.id},cookies[2])).status,400)
+  assert.equal((await patch('clinics/'+other._id,{description:'X'},cookies[3])).status,403)
+  assert.equal((await patch('clinics/bad',{description:'X'},root)).status,400)
+})
+
+test('production cookie scope and fail-closed configuration',async t=>{
+  const {call,login}=await setup(t,true)
+  await call('auth/register',person())
+  const result=await login()
+  const header=result.headers.get('set-cookie')
+  assert.match(header,/^__Host-caresync=/)
+  for(const attribute of ['Secure','Path=/','HttpOnly','SameSite=Lax'])assert.ok(header.includes(attribute))
+  assert.doesNotMatch(header,/Domain=/i)
+  const prod={...env,NODE_ENV:'production',CLIENT_URL:'https://ui.example',ALLOWED_ORIGINS:'https://ui.example',
+    RESET_WEBHOOK_URL:'https://provider.example/deliver',RESET_WEBHOOK_KEY:randomUUID()}
+  assert.equal(config(prod).production,true)
+  for(const changes of [{MONGODB_URI:'mongodb://host/?tls=false'},{RESET_WEBHOOK_URL:'http://provider.example'},
+    {ALLOWED_ORIGINS:'*'},{RESET_WEBHOOK_KEY:''}])assert.throws(()=>config({...prod,...changes}))
+})
+
+test('provider transport and safe database failure',async t=>{
+  const {createServer}=await import('node:http')
+  const {delivery}=await import('../src/auth.ts')
+  const key=randomUUID()
+  let payload
+  const sink=createServer(async(req,res)=>{
+    let text=''
+    for await(const chunk of req)text+=chunk
+    if(req.headers.authorization==='Bearer '+key)payload=JSON.parse(text)
+    res.writeHead(204).end()
+  }).listen(0,'127.0.0.1')
+  await once(sink,'listening')
+  t.after(()=>sink.close())
+  const send=delivery({webhook:'http://127.0.0.1:'+sink.address().port,key})
+  await send('local@example.org','https://ui.example/reset#token=fixture')
+  assert.equal(payload.email,'local@example.org')
+  assert.equal(payload.link,'https://ui.example/reset#token=fixture')
+  const {store,login}=await setup(t)
+  store.users.findOne=()=>{throw Error('mongodb://private.example')}
+  const failed=await login()
+  assert.equal(failed.status,500)
+  assert.equal(failed.message,'Internal error')
+})

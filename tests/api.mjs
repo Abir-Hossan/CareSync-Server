@@ -14,7 +14,7 @@ test('liveness and browser headers',async()=>{
   const res=await call(undefined,{headers:{origin:env.CLIENT_URL}})
   assert.equal(res.status,200)
   assert.equal(res.headers.get('access-control-allow-origin'),env.CLIENT_URL)
-  assert.equal(res.headers.get('access-control-allow-credentials'),null)
+  assert.equal(res.headers.get('access-control-allow-credentials'),'true')
   assert.equal(res.headers.get('x-content-type-options'),'nosniff')
   const data=await res.json()
   assert.deepEqual(data,{success:true,message:'CareSync API is running',timestamp:new Date(data.timestamp).toISOString()})

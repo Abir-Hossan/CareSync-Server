@@ -21,8 +21,29 @@ export function config(env: NodeJS.ProcessEnv) {
       throw Error('Invalid ALLOWED_ORIGINS')
   }
   if (!origins.has(required('CLIENT_URL'))) throw Error('CLIENT_URL must be allowed')
-  if (env.MONGODB_URI && !/^mongodb(\+srv)?:\/\/[^/\s]+/.test(env.MONGODB_URI))
-    throw Error('Invalid MONGODB_URI')
-  return {origins, level, port: number('PORT',65535), limit: number('BODY_LIMIT_BYTES',10485760)}
+
+  const uri=required('MONGODB_URI')
+  if(!/^mongodb(\+srv)?:\/\/[^/\s]+/.test(uri)) throw Error('Invalid MONGODB_URI')
+  const database=required('MONGODB_DB_NAME')
+  if(!/^[a-zA-Z0-9_-]{1,60}$/.test(database)) throw Error('Invalid MONGODB_DB_NAME')
+  const production=mode==='production'
+  if(production){
+    const query=new URLSearchParams(uri.split('?')[1])
+    const insecure=[...query].some(([key,value])=>
+      (/^(ssl|tls)$/i.test(key)&&value.toLowerCase()!=='true')||
+      (/^(tlsInsecure|tlsAllowInvalidCertificates|tlsAllowInvalidHostnames)$/i.test(key)&&value.toLowerCase()!=='false'))
+    if(insecure)throw Error('Insecure MongoDB TLS settings')
+  }
+  const webhook=env.RESET_WEBHOOK_URL?.trim()
+  const key=env.RESET_WEBHOOK_KEY
+  if(production||webhook){
+    const url=URL.parse(webhook||'')
+    if(!url||url.username||url.password||url.search||url.hash||
+      (url.protocol!=='https:' && (production||url.origin!=='http://127.0.0.1:4020'))||
+      !key||key.length<32) throw Error('Invalid reset delivery configuration')
+  }
+  return {origins,level,port:number('PORT',65535),limit:number('BODY_LIMIT_BYTES',10485760),
+    production,uri,database,webhook,key,client:required('CLIENT_URL'),
+    sessionMs:number('SESSION_TTL_SECONDS',86400)*1000,resetMs:number('PASSWORD_RESET_TTL',3600)*1000}
 }
 export type Settings = ReturnType<typeof config>
