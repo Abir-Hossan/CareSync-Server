@@ -5,8 +5,9 @@ import {spawnSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import {parseEnv} from 'node:util'
 import {MongoClient} from 'mongodb'
-import {initialize} from '../src/database.ts'
-import {register,login,identify,requestReset,reset} from '../src/auth.ts'
+import {setTimeout as delay} from 'node:timers/promises'
+import {collections,initialize} from '../src/database.ts'
+import {digest,register,login,identify,requestReset,reset} from '../src/auth.ts'
 import {assign,createClinic,review} from '../src/provision.ts'
 
 test('MongoDB startup, unique indexes, relationships, atomic recovery and expiry',async t=>{
@@ -48,14 +49,34 @@ test('MongoDB startup, unique indexes, relationships, atomic recovery and expiry
   const {email}=input
   const {raw}=await login(store,{email,password},60000)
   assert.ok(await identify(store,raw))
+  const reader=new MongoClient(uri,{serverSelectionTimeoutMS:3000})
+  try{
+    await reader.connect()
+    const persisted=await identify(collections(reader.db(db.databaseName)),raw)
+    assert.equal(persisted?.normalizedEmail,email)
+    t.diagnostic('Session and user visible from an independent connection')
+  }finally{await reader.close()}
   let token
   await requestReset(store,{email},{client:'http://localhost',resetMs:60000},async(_,url)=>{token=url.split('=')[1]})
+  const grant=await store.users.findOne({normalizedEmail:email})
+  assert.ok(grant.resetHash===digest(token))
+  assert.ok(grant.resetExpires>new Date())
   const change=()=>reset(store,{token,password:password+'B'})
   const attempts=await Promise.allSettled([change(),change()])
   assert.equal(attempts.filter(r=>r.status==='fulfilled').length,1)
   assert.equal(await identify(store,raw),null)
-  const expired=await login(store,{email,password:password+'B'},-1)
+  const consumed=await store.users.findOne({normalizedEmail:email})
+  assert.ok(!('resetHash' in consumed) && !('resetExpires' in consumed))
+  const expired=await login(store,{email,password:password+'B'},60000)
+  const sessionKey={_id:digest(expired.raw)}
+  assert.equal((await store.sessions.updateOne(sessionKey,{$set:{expiresAt:new Date(0)}})).matchedCount,1)
   assert.equal(await identify(store,expired.raw),null)
+  const deadline=Date.now()+120000
+  while(await store.sessions.findOne(sessionKey)){
+    assert.ok(Date.now()<deadline,'Expired session remained after two minutes')
+    await delay(1000)
+  }
+  t.diagnostic('MongoDB physically removed the expired session')
   const expected={
     users:[[{normalizedEmail:1},{unique:true}],[{accountStatus:1}],[{role:1,accountStatus:1}],
       [{resetHash:1},{unique:true,sparse:true}],[{resetExpires:1}],

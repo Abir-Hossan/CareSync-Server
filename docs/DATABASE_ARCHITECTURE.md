@@ -27,3 +27,7 @@ Use an isolated MongoDB service. Where Docker Engine is available, an example di
     npm run test:mongo
 
 Run the Client live suite in the same environment. Only stop the disposable container you created. No existing volumes are required. This example was not run here. Each live suite generates its own random test database and cleans up only that database. Do not set TEST_MONGODB_URI to a production service.
+
+## Extended verification on 18 December 2026
+
+The live test now opens a second MongoClient to read the same session and account. It verifies reset digest and expiry, checks removal of consumed fields, moves one existing test session expiry into the past, checks immediate authorization denial and waits up to 120 seconds for physical TTL removal. This requires an active TTL monitor. Connection failed before these checks. No server version or index metadata was obtained.

@@ -30,3 +30,7 @@ Build Client with NEXT_PUBLIC_API_URL=http://localhost:4000/api, install Chromiu
 | Client npm run test:identity:mongo | Failed at connection setup before browser launch |
 
 The two live commands never substitute the in-memory store. Use TEST_MONGODB_URI on an isolated database server as described in DATABASE_ARCHITECTURE.md. Test delivery uses a controlled callback in both browser modes. No real email was sent.
+
+## Extended verification on 18 December 2026
+
+From Server in PowerShell 7 run ./tests/https.ps1. Local HTTPS passed with production cookie options and an isolated store. TypeScript, lint, build and all 13 isolated Server cases passed on rerun. node --test tests/mongo.integration.mjs failed at connection setup (Isolated MongoDB unavailable). No live assertion passed. The prior browser results remain unchanged.

@@ -15,3 +15,7 @@ No live MongoDB verification, deployment TLS check, production mail test, extern
 The prior CLI could create more administrators when supplied different emails. S05 requires explicit process opt-in, checks existing administrators and adds a partial unique bootstrap marker for races. Two concurrent attempts plus a later retry produced one administrator in isolated tests. MongoDB enforcement and compiled deployment remain unverified.
 
 Isolated HTTP assertions covered response redaction, invalid credentials, strict fields, login throttling, origin and custom headers, production cookie attributes, invalid TLS options, reset hashing, single use and session revocation. The test sink verified local provider transport only. No external provider credentials were configured. HTTPS termination, proxy behavior, delivery and production settings remain unverified. No production readiness claim.
+
+## Extended verification on 18 December 2026
+
+PowerShell 7 tests/https.ps1 generated an ephemeral loopback certificate and piped it directly to tests/https.mjs. The Node HTTPS client trusted only the supplied test certificate for this request chain and verified the loopback address. No machine trust changes were made. Production-mode Express returned HSTS, host-only Secure, SameSite=Lax and HttpOnly cookies, accepted the session and rejected replay after logout. The harness supplies TLS directly and uses isolated storage. The deployed proxy, public certificate, production secrets, SMTP or webhook delivery and MongoDB TLS remain unverified.
