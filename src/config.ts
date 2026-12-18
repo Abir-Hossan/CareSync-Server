@@ -27,6 +27,7 @@ export function config(env: NodeJS.ProcessEnv) {
   const database=required('MONGODB_DB_NAME')
   if(!/^[a-zA-Z0-9_-]{1,60}$/.test(database)) throw Error('Invalid MONGODB_DB_NAME')
   const production=mode==='production'
+  if(mode!=='test' && /^caresync_test(?:_|$)/i.test(database))throw Error('Reserved database name')
   if(production){
     const query=new URLSearchParams(uri.split('?')[1])
     const insecure=[...query].some(([key,value])=>

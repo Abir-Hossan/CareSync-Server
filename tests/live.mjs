@@ -1,12 +1,49 @@
 import {MongoClient} from 'mongodb'
-import {randomUUID} from 'node:crypto'
 import {initialize} from '../src/database.ts'
 
-export async function liveStore(t){
-  const client=new MongoClient(process.env.TEST_MONGODB_URI||'mongodb://127.0.0.1:27017',
-    {serverSelectionTimeoutMS:3000,ignoreUndefined:true})
-  try{await client.connect()}catch{await client.close();throw Error('Isolated MongoDB unavailable')}
-  const db=client.db('caresync_test_'+randomUUID().replaceAll('-',''))
-  t.after(async()=>{try{await db.dropDatabase()}finally{await client.close()}})
-  return initialize(db)
+const name='caresync_test'
+const tables=['users','doctorProfiles','clinics','clinicOperators','sessions']
+
+export function testTarget(env){
+  const uri=env.TEST_MONGODB_URI
+  if(!uri || env.NODE_ENV==='production' || uri===env.MONGODB_URI ||
+    env.MONGODB_DB_NAME?.toLowerCase()===name)throw Error('Dedicated test configuration required')
+  let url
+  try{url=new URL(uri)}catch{throw Error('Invalid test configuration')}
+  const local=url.protocol==='mongodb:' && ['127.0.0.1','localhost'].includes(url.hostname)
+  const atlas=url.protocol==='mongodb+srv:' && url.hostname.endsWith('.mongodb.net')
+  if((!local&&!atlas)||url.pathname!=='/'+name||url.hash||
+    [...url.searchParams.keys()].some(k=>!['retryWrites','w','appName','authSource'].includes(k)))
+    throw Error('Only a dedicated caresync_test target is allowed')
+  return uri
 }
+
+export async function fixture(t){
+  const uri=testTarget(process.env)
+  let client
+  try{
+    client=new MongoClient(uri,{serverSelectionTimeoutMS:8000,ignoreUndefined:true})
+    await client.connect()
+  }catch{await client?.close();throw Error('Isolated MongoDB unavailable')}
+  const db=client.db(name)
+  const owned=new Map()
+  const identity=async table=>(await db.listCollections({name:table}).next())?.info?.uuid?.toString('hex')
+  t.after(async()=>{
+    try{
+      for(const [table,id] of [...owned].reverse()){
+        if(db.databaseName!==name || !tables.includes(table) || !id || await identity(table)!==id)
+          throw Error('Refusing cleanup of unknown collection')
+        await db.collection(table).drop()
+      }
+    }finally{await client.close()}
+  })
+  if(await db.listCollections().hasNext())throw Error('Test database must be empty')
+  for(const table of tables){
+    await db.createCollection(table)
+    const id=await identity(table)
+    if(!id)throw Error('Missing test collection identity')
+    owned.set(table,id)
+  }
+  return {db,uri,store:await initialize(db)}
+}
+export async function liveStore(t){return (await fixture(t)).store}

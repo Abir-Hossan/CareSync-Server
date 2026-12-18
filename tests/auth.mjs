@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import {randomUUID} from 'node:crypto'
 import {parseEnv} from 'node:util'
 import {readFileSync} from 'node:fs'
-import {liveStore} from './live.mjs'
+import {liveStore,testTarget} from './live.mjs'
 import {memory} from './store.mjs'
 import {config} from '../src/config.ts'
 import {createApp} from '../src/app.ts'
@@ -47,6 +47,15 @@ test('one-time bootstrap excludes role input and concurrent additional admins',a
   const admin=await store.users.findOne({role:'ADMIN'})
   const {cookie}=await login(admin.normalizedEmail)
   assert.equal((await call('admin/applications',null,cookie)).status,200)
+})
+
+test('test database guard rejects unsafe or missing targets',()=>{
+  const uri='mongodb://127.0.0.1/caresync_test'
+  assert.equal(testTarget({TEST_MONGODB_URI:uri}),uri)
+  for(const env of [{TEST_MONGODB_URI:''},{NODE_ENV:'production'},{MONGODB_URI:uri},
+    {MONGODB_DB_NAME:'caresync_test'},{TEST_MONGODB_URI:uri.replace('_test','')},
+    {TEST_MONGODB_URI:uri+'?tls=false'}])assert.throws(()=>testTarget({TEST_MONGODB_URI:uri,...env}))
+  assert.throws(()=>config({...parseEnv(readFileSync('.env.example','utf8')),MONGODB_DB_NAME:'caresync_test'}))
 })
 
 test('strict model and environment validation',()=>{
@@ -100,11 +109,17 @@ test('private reset requests, expiry, concurrent single use and all-session revo
   assert.equal((await ask(email)).data,miss.data)
   const token=()=>mail.at(-1).link.split('#token=')[1]
   assert.equal((await store.users.findOne({})).resetHash,digest(token()))
-  const change=()=>call('auth/reset-password',{token:token(),password:password+'x'})
+  const change=(grant=token())=>call('auth/reset-password',{token:grant,password:password+'x'})
   await store.users.updateOne({},{$set:{resetExpires:new Date(0)}})
   assert.equal((await change()).status,400)
-  await ask(email)
-  assert.deepEqual((await Promise.all([change(),change()])).map(x=>x.status).sort(),[200,400])
+  await Promise.all([ask(email),ask(email)])
+  const latest=(await store.users.findOne({})).resetHash
+  const grants=mail.slice(-2).map(m=>m.link.split('#token=')[1])
+  assert.equal(grants.filter(g=>digest(g)===latest).length,1)
+  const stale=grants.find(g=>digest(g)!==latest)
+  assert.equal((await call('auth/reset-password',{token:stale,password:password+'x'})).status,400)
+  const active=grants.find(g=>digest(g)===latest)
+  assert.deepEqual((await Promise.all([change(active),change(active)])).map(x=>x.status).sort(),[200,400])
   for(const s of sessions)assert.equal((await call('auth/me',null,s.cookie)).status,401)
   assert.equal((await login()).status,401)
   assert.equal((await login(email,password+'x')).status,200)

@@ -6,18 +6,14 @@ import {readFileSync} from 'node:fs'
 import {parseEnv} from 'node:util'
 import {MongoClient} from 'mongodb'
 import {setTimeout as delay} from 'node:timers/promises'
-import {collections,initialize} from '../src/database.ts'
+import {fixture} from './live.mjs'
+import {collections} from '../src/database.ts'
 import {digest,register,login,identify,requestReset,reset} from '../src/auth.ts'
 import {assign,createClinic,review} from '../src/provision.ts'
 
 test('MongoDB startup, unique indexes, relationships, atomic recovery and expiry',async t=>{
-  const uri=process.env.TEST_MONGODB_URI||'mongodb://127.0.0.1:27017'
-  const client=new MongoClient(uri,{serverSelectionTimeoutMS:3000,ignoreUndefined:true})
-
-  try{await client.connect()}catch{await client.close();throw Error('Isolated MongoDB unavailable')}
-  const db=client.db('caresync_test_'+randomUUID().replaceAll('-',''))
-  t.after(async()=>{try{await db.dropDatabase()}finally{await client.close()}})
-  const store=await initialize(db)
+  const {db,uri,store}=await fixture(t)
+  await assert.rejects(fixture(t),/Test database must be empty/)
   const password=randomUUID()+'Aa'
   const {version}=await db.command({buildInfo:1})
   t.diagnostic('MongoDB '+version)
