@@ -1,0 +1,27 @@
+# Phase 02C database verification
+
+## Environment and isolation
+
+Chrome showed Project 0, Cluster0, ACTIVE, FREE, AWS, MongoDB 8.0.40. No dedicated CareSync principal was evident. An existing all-IP rule was observed. The owner selected read-only inspection. No account, IP rule, cluster or credentials were created or changed. No Atlas database handshake was attempted.
+
+The official Windows Community Server 9.0.9 archive matched the vendor SHA-256 CA8FC7941378A7A18AEFFCDF02761B13DA0D5AFFC87972354E42FCDB4463EFB8. The test process bound only to loopback. A fresh local data directory was used, with the TTL monitor set to two seconds for this test. No production data or network service installation was involved.
+
+Run tests/local-mongo.ps1 -MongoD <absolute-path-to-mongod.exe> from PowerShell 7 with a built sibling Client, both dependency sets and Playwright Chromium installed. The runner provides TEST_MONGODB_URI only to the test process tree and restores its prior value. It stops its own temporary process. Local temporary files remain on disk. A standalone live command requires the variable in the environment. Use a dedicated test instance only.
+
+Tests require the exact caresync_test database, reject production mode, identical configured application URIs, disallowed hosts and unsupported query options, and refuse occupied databases. Only the five freshly created collections are eligible for cleanup after a UUID check. No dropDatabase calls remain in the live suites. Keep concurrent external writers away from this dedicated namespace. The application rejects the reserved database name outside test mode.
+
+## Database evidence
+
+The live runner read buildInfo, listCollections and index metadata. Each collection had its primary _id index. The following additional indexes were observed.
+
+| Collection | Secondary indexes |
+|---|---|
+| users | unique normalizedEmail, role + accountStatus, accountStatus, sparse unique resetHash, resetExpires, partial unique bootstrapAdmin |
+| doctorProfiles | unique userId |
+| clinics | none |
+| clinicOperators | unique userId + clinicId, clinicId |
+| sessions | userId, expiresAt with expireAfterSeconds 0 |
+
+One normalized registration succeeded and one duplicate conflicted. A second client read the persisted user and session. Authorization rejected an expired session immediately and the MongoDB TTL monitor physically removed it. Two recovery requests left one current digest. The stale grant failed. Concurrent consumption of the active grant produced one success and one rejection, cleared recovery fields and revoked earlier sessions. CLI bootstrap succeeded once and failed on repetition. Concurrent service calls produced only one administrator. A second fixture rejected the occupied test database.
+
+Local Server suite 12/12, live browser 1/1. The first separate-shell test timed out. The same-shell runner passed twice across the initial and final runs. These results do not establish Atlas permissions, TLS or failover. See [implementation and commits](PHASE_02C_IMPLEMENTATION_REPORT.md) and [publication status](PHASE_02C_GITHUB_PUBLICATION_REPORT.md).
