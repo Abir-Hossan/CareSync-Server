@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs'
+import {parseEnv} from 'node:util'
 import {MongoClient} from 'mongodb'
 import {initialize} from '../src/database.ts'
 
@@ -18,8 +20,20 @@ export function testTarget(env){
   return uri
 }
 
+// Read Atlas secrets inside this process only. Never export the development URI to Next.
+export function atlasTarget(){
+  const file=parseEnv(readFileSync(new URL('../.env',import.meta.url),'utf8'))
+  if(process.env.NODE_ENV==='production'||file.NODE_ENV==='production')
+    throw Error('Atlas tests refused in production')
+  const uri=testTarget(file)
+  const url=new URL(uri)
+  if(url.protocol!=='mongodb+srv:'||url.username!=='caresync_test_runner'||!url.password)
+    throw Error('Dedicated Atlas test credentials required')
+  return uri
+}
+
 export async function fixture(t){
-  const uri=testTarget(process.env)
+  const uri=process.env.CARESYNC_ATLAS==='1'?atlasTarget():testTarget(process.env)
   let client
   try{
     client=new MongoClient(uri,{serverSelectionTimeoutMS:8000,ignoreUndefined:true})
