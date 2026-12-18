@@ -1,5 +1,11 @@
 # Phase 02 implementation report · 18 December 2026
 
+## Latest recovery status, 18 December 2026
+
+PARTIALLY COMPLETED. Separate Atlas accounts configured. Atlas DNS blocked connection before authentication. Real local MongoDB and browser regression suites passed again. GitHub remains unpublished. Phase 03 stays on hold. See [execution checklist](PHASE_02C_IMPLEMENTATION_REPORT.md).
+
+## Earlier verification record
+
 **PARTIALLY COMPLETED.** The local HTTP and browser flows passed with isolated storage. Live MongoDB failed to connect. Production release and Phase 03 remain on hold.
 
 ## Baseline and changes

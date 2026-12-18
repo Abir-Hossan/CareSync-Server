@@ -16,3 +16,7 @@ See [Phase 02C](../PHASE_02C_IMPLEMENTATION_REPORT.md) for current results.
 
 - S08 ba6b9e07fdbbd1323d4c096eed25840eb51ed788 verifies local persistence, guarded fixtures, recovery races and browser integration. Passed locally.
 - S09 records Phase 02C evidence and remaining Atlas and publication limits. Resolve with git log -1 --format=%H --grep=S09:.
+
+- S09 f07145b15544d53222012e7a65378a14fa560ae5.
+- S10 9393c36e78523562ecb9763304e12f05c2b16073 adds isolated Atlas verification. Local regression passed. Atlas DNS blocked.
+- S11 records scoped provisioning and retest evidence. Resolve with git log -1 --format=%H --grep=S11:.

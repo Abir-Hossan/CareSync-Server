@@ -1,5 +1,13 @@
 # Phase 02C database verification
 
+## Latest recovery status, 18 December 2026
+
+Chrome reconfirmed Project 0 / Cluster0 active, free, MongoDB 8.0.40. The owner subsequently authorized configuration. Two existing users were retained. Two new SCRAM entries were visible after submission, each scoped to one cluster. The grants submitted were readWrite for caresync_dev_app on caresync and readWrite for caresync_test_runner on caresync_test. No cross-database role was selected.
+
+Node selected each intended database with TLS enabled. Both returned querySrv ECONNREFUSED before authentication. Atlas test:mongo exited 1 (two configuration tests passed, ten connection failures). Atlas test:identity:mongo exited 1 before browser launch. No Atlas data operations were verified. Run npm run test:atlas from Server after restoring DNS. It preflights the dedicated test configuration, then runs the Server and sibling Client live suites sequentially. The prior local results below were reconfirmed.
+
+## Earlier verification record
+
 ## Environment and isolation
 
 Chrome showed Project 0, Cluster0, ACTIVE, FREE, AWS, MongoDB 8.0.40. No dedicated CareSync principal was evident. An existing all-IP rule was observed. The owner selected read-only inspection. No account, IP rule, cluster or credentials were created or changed. No Atlas database handshake was attempted.

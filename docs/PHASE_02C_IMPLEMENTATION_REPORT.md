@@ -1,5 +1,16 @@
 # Phase 02C implementation report
 
+## Latest recovery status, 18 December 2026
+
+- [x] Reverified Project 0 and created two separately scoped accounts on Cluster0 following new authorization. Server .env is ignored. No Client source changes.
+- [x] Server typecheck, lint, build, npm test (14), loopback HTTPS and local test:mongo (12) passed. Client typecheck, lint, build, npm test (3), test:identity and local test:identity:mongo passed. Command exit codes were 0.
+- [ ] Atlas SRV lookup refused before authentication. Both Atlas-backed commands and the new preflight exited 1.
+- [ ] Git fetch and npm audit blocked by shell DNS. No production deployment verified.
+
+S10 9393c36e78523562ecb9763304e12f05c2b16073 adds tests/atlas.mjs, tests/live.mjs changes and package.json test:atlas. S11 records this update. Prior read-only status below is historical.
+
+## Earlier verification record
+
 18 December 2026. **PARTIALLY COMPLETED.** Real local MongoDB verification passed twice. Atlas was inspected read-only at the owner's request. Atlas connectivity, deployed security settings and GitHub publication remain open. No UI or Phase 03 changes.
 
 ## Baseline and changes
