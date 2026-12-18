@@ -39,3 +39,7 @@ The local HTTPS harness passed. The PowerShell live runner exited 0. The first c
 Registration, validation, login, session restoration, account protection, profile updates, logout, controlled password recovery, changed-password login and redirects passed in Chromium with real MongoDB and Express. Login and registration passed axe and overflow checks for six widths in two themes. Page errors were checked. No exhaustive network trace or screen-reader audit was performed. Dashboard routes are outside this implementation. API permissions were tested separately.
 
 See [security findings](PHASE_02C_SECURITY_AUDIT.md) and [publication](PHASE_02C_GITHUB_PUBLICATION_REPORT.md). The next steps are a network-enabled Git fetch and normal push with SHA verification, dependency audit and, if separately authorized later, a scoped Atlas test run. Keep Phase 03 on hold.
+
+## Network handoff check
+
+PARTIALLY COMPLETED. The active execution sandbox still restricts outbound networking. Both nslookup github.com and nslookup registry.npmjs.org reported no response from 127.0.0.1. Test-NetConnection github.com -Port 443 returned False after name resolution failed. Node lookup returned ENOTFOUND. This does not establish a port-specific firewall block. Stop retries until terminal networking is available.
