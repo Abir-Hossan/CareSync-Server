@@ -1,5 +1,9 @@
 # Phase 02C database verification
 
+## Final network diagnostics, 18 December 2026
+
+Node 26.13.1 uses mongodb 6.20.0 directly, without Mongoose. The resolver exposed to Node is 127.0.0.1. For the configured Cluster0 host, Windows nslookup -debug -q=SRV returned no response, Resolve-DnsName was denied, and dns.promises.resolveSrv failed with ECONNREFUSED (querySrv). npm run test:atlas exited 1 before authentication. The development and test database paths remain caresync and caresync_test respectively. No Atlas tests reached data operations. The official [standard connection option](https://www.mongodb.com/docs/atlas/troubleshoot-connection/) still requires node hostname resolution, which this environment cannot provide. No URI, TLS or credentials changed.
+
 ## Latest recovery status, 18 December 2026
 
 Chrome reconfirmed Project 0 / Cluster0 active, free, MongoDB 8.0.40. The owner subsequently authorized configuration. Two existing users were retained. Two new SCRAM entries were visible after submission, each scoped to one cluster. The grants submitted were readWrite for caresync_dev_app on caresync and readWrite for caresync_test_runner on caresync_test. No cross-database role was selected.

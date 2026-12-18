@@ -1,5 +1,9 @@
 # Phase 02C implementation report
 
+## Final network diagnostics, 18 December 2026
+
+Only unresolved connectivity checks were repeated. Windows and Node both failed DNS. HTTPS probes for GitHub, npm and MongoDB Cloud all failed at hostname resolution. No evidence isolates a Node-specific bug. Atlas preflight exited 1. Git remote checks exited 128. Use a network-enabled execution session with functional DNS, Atlas egress and HTTPS before rerunning the preflight, audit, fetch and ordinary pushes. Earlier local results stand.
+
 ## Latest recovery status, 18 December 2026
 
 - [x] Reverified Project 0 and created two separately scoped accounts on Cluster0 following new authorization. Server .env is ignored. No Client source changes.
