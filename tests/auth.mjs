@@ -159,6 +159,12 @@ test('four roles and anonymous access across all protected endpoints',async t=>{
   const assign=(cookie,userId=operator.id)=>call('admin/clinics/'+clinic._id+'/operators',{userId},cookie)
   assert.equal((await assign(root,patient.id)).status,404)
   assert.equal((await assign(root)).status,200)
+  await store.doctors.updateOne({userId:doctor.id},{$set:{published:true,listing:{feeCents:4500}}})
+  assert.equal((await patch('doctors/'+doctor.id,{biography:'Test',published:true},cookies[2])).status,400)
+  assert.equal((await patch('doctors/'+doctor.id,{biography:'Test',listing:{}},cookies[2])).status,400)
+  const edited=await patch('doctors/'+doctor.id,{biography:'Updated'},cookies[2])
+  assert.equal(edited.data.listing,undefined)
+  assert.equal((await store.doctors.findOne({userId:doctor.id})).published,false)
   const cases=[
     [c=>call('auth/me',null,c),[401,200,200,200,200]],
     [c=>patch('auth/me',{fullName:'Updated Name'},c),[401,200,200,200,200]],

@@ -8,9 +8,9 @@
     "start": "node --env-file-if-exists=.env dist/server.js",
     "lint": "eslint src --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/api.mjs tests/auth.mjs",
+    "test": "node --test tests/api.mjs tests/auth.mjs tests/directory.mjs",
     "test:atlas": "node tests/atlas.mjs",
-    "test:mongo": "node --test --test-concurrency=1 tests/mongo.integration.mjs tests/auth.live.mjs"
+    "test:mongo": "node --test --test-concurrency=1 tests/mongo.integration.mjs tests/auth.live.mjs tests/directory.live.mjs"
   },
   "dependencies": {
     "cors": "2.8.6",

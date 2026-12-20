@@ -25,6 +25,7 @@ export async function initialize(db:Db){
       {key:{bootstrapAdmin:1},unique:true,partialFilterExpression:{bootstrapAdmin:true}}
     ]),
     store.doctors.createIndex({userId:1},{unique:true}),
+    store.doctors.createIndex({published:1,verificationStatus:1,professionalName:1,_id:1}),
     store.operators.createIndex({userId:1,clinicId:1},{unique:true}),
     store.operators.createIndex({clinicId:1}),
     store.sessions.createIndex({userId:1}),

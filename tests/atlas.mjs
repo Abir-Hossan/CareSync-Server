@@ -19,7 +19,7 @@ if(!process.exitCode){
   const env={...process.env,CARESYNC_ATLAS:'1'}
   for(const key of ['MONGODB_URI','TEST_MONGODB_URI','RESET_WEBHOOK_KEY'])delete env[key]
   for(const [path,files] of [
-    ['../',['tests/mongo.integration.mjs','tests/auth.live.mjs']],
+    ['../',['tests/mongo.integration.mjs','tests/auth.live.mjs','tests/directory.live.mjs']],
     ['../../CareSync-Client/',['tests/identity.live.mjs']]
   ]){
     const result=spawnSync(process.execPath,['--test','--test-concurrency=1',...files],

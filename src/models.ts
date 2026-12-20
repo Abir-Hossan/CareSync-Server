@@ -17,10 +17,28 @@ export const user=z.strictObject({_id:id,normalizedEmail:email,fullName:name,rol
   bootstrapAdmin:z.literal(true).optional(),version:z.number().int().nonnegative(),lastLoginAt:z.date().optional(),
   resetHash:z.string().length(64).optional(),resetExpires:z.date().optional(),...times})
 export type User=z.infer<typeof user>
-export const doctor=z.strictObject({_id:id,userId:id,professionalName:name,
+export const mode=z.enum(['online','in-person'])
+const review=z.strictObject({
+  published:z.boolean(),score:z.int().min(1).max(5),text:z.string().trim().min(1).max(800),
+  date:z.iso.date()
+})
+// Only a trusted publisher populates this object. No self-service write route.
+export const listing=z.strictObject({
+  department:name.optional(),title:name.optional(),registration:name.optional(),
+  photo:z.string().regex(/^[a-z0-9-]+[.]png$/).max(100).optional(),
+  years:z.int().min(0).max(100).optional(),
+  feeCents:z.int().min(0).max(99999999).optional(),
+  conditions:z.array(name).max(40).optional(),
+  qualifications:z.array(z.string().trim().min(1).max(180)).max(20).optional(),
+  clinicIds:z.array(id).max(20).optional(),
+  modes:z.array(mode).max(2).optional(),
+  slots:z.array(z.strictObject({at:z.date(),mode})).max(300).optional(),
+  reviews:z.array(review).max(100).optional()
+}).refine(data=>data.slots?.every(slot=>data.modes?.includes(slot.mode))??true)
+export const doctor=z.strictObject({_id:id,userId:id,professionalName:name,published:z.boolean().optional(),listing:listing.optional(),
   biography:z.string().trim().max(1500),specialization:name.optional(),
   verificationStatus:z.enum(['pending','verified']),...times})
-export const clinic=z.strictObject({_id:id,name,description:z.string().trim().max(1000),status,...times})
+export const clinic=z.strictObject({_id:id,name,city:name.optional(),address:z.string().trim().max(200).optional(),description:z.string().trim().max(1000),status,...times})
 export const membership=z.strictObject({_id:id,userId:id,clinicId:id,createdAt:z.date()})
 export const session=z.strictObject({_id:z.string().length(64),userId:id,version:z.number().int(),
   expiresAt:z.date(),createdAt:z.date()})

@@ -1,3 +1,4 @@
+import {directory,filters} from './directory.ts'
 import {Router,type CookieOptions,type Response} from 'express'
 import {rateLimit} from 'express-rate-limit'
 import {z} from 'zod'
@@ -20,6 +21,18 @@ export function routes(store:Store,settings:Settings,send:Delivery=delivery(sett
   const admin=requireRole('ADMIN')
   api.use((req,res,next)=>{
     res.set('Cache-Control','no-store')
+    next()
+  })
+  const publicRead=throttle(180)
+  api.get('/specialists',publicRead,async(req,res)=>{
+    ok(res,await directory(store,filters.parse(req.query)))
+  })
+  api.get('/specialists/:id',publicRead,async(req,res)=>{
+    z.strictObject({}).parse(req.query)
+    const result=await directory(store,filters.parse({}),id.parse(req.params.id))
+    ok(res,found(result.items[0]??null))
+  })
+  api.use((req,res,next)=>{
     z.strictObject({}).parse(req.query)
     if(!['GET','HEAD'].includes(req.method)){
       if(!settings.origins.has(req.headers.origin||'')||req.get('X-CareSync')!=='1')throw forbidden()
@@ -57,8 +70,9 @@ export function routes(store:Store,settings:Settings,send:Delivery=delivery(sett
   })
   api.patch('/doctors/:id',auth,requireRole('DOCTOR','ADMIN'),doctorOwner,async(req,res)=>{
     const data=doctor.pick({biography:true,specialization:true}).parse(req.body)
-    ok(res,found(await store.doctors.findOneAndUpdate({userId:id.parse(req.params.id)},
-      {$set:{...data,updatedAt:new Date()}},{returnDocument:'after'})))
+    const updated=found(await store.doctors.findOneAndUpdate({userId:id.parse(req.params.id)},
+      {$set:{...data,published:false,updatedAt:new Date()}},{returnDocument:'after'}))
+    ok(res,doctor.omit({listing:true,published:true}).strip().parse(updated))
   })
   api.patch('/clinics/:id',auth,requireRole('CLINIC_OPERATOR','ADMIN'),clinicAccess(store),async(req,res)=>{
     const data=clinic.pick({description:true}).parse(req.body)
