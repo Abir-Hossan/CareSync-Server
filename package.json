@@ -8,7 +8,9 @@
     "start": "node --env-file-if-exists=.env dist/server.js",
     "lint": "eslint src --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/api.mjs tests/auth.mjs tests/directory.mjs",
+    "test": "node --test tests/api.mjs tests/auth.mjs tests/directory.mjs tests/appointments.mjs",
+    "test:appointments": "node --test tests/appointments.live.mjs",
+    "test:appointments:atlas": "node tests/appointments.atlas.mjs",
     "test:atlas": "node tests/atlas.mjs",
     "test:mongo": "node --test --test-concurrency=1 tests/mongo.integration.mjs tests/auth.live.mjs tests/directory.live.mjs"
   },
