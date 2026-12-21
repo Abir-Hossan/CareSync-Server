@@ -27,7 +27,10 @@ export async function directory(store:Store,f:z.infer<typeof filters>,profileId?
     match.$or=['clinics.city','clinics.address','clinics.name'].map(k=>({[k]:literal(f.location!)}))
     if(f.location.toLowerCase()==='online')match.$or.push({modes:'online'})
   }
-  const slotRules:Document[]=[{$gte:['$$this.at',now]}]
+  const slotRules:Document[]=[
+    {$or:[{$eq:[{$type:'$$this.reservation'},'missing']},
+      {$in:['$$this.reservation.clinicId','$clinics._id']}]},
+    {$gte:['$$this.at',now]}]
   if(f.mode)slotRules.push({$eq:['$$this.mode',f.mode]})
   if(f.date){
     const day=new Date(f.date)
@@ -47,9 +50,9 @@ export async function directory(store:Store,f:z.infer<typeof filters>,profileId?
       pipeline:[{$match:{role:'DOCTOR',accountStatus:'active'}},{$project:{_id:1}}]}},
     {$match:{'eligible.0':{$exists:true}}},
     {$lookup:{from:'clinics',localField:'listing.clinicIds',foreignField:'_id',as:'clinics',
-      pipeline:[{$match:{status:'active'}},{$project:{_id:0,name:1,city:1,address:1}},{$sort:{name:1}}]}},
+      pipeline:[{$match:{status:'active'}},{$project:{name:1,city:1,address:1}},{$sort:{name:1}}]}},
     {$project:{
-      professionalName:1,biography:1,specialization:1,clinics:1,
+      professionalName:1,biography:1,specialization:1,clinics:{$map:{input:'$clinics',as:'c',in:{name:'$$c.name',city:'$$c.city',address:'$$c.address'}}},
       department:'$listing.department',title:'$listing.title',registration:'$listing.registration',
       photo:'$listing.photo',years:'$listing.years',feeCents:'$listing.feeCents',
       conditions:'$listing.conditions',qualifications:'$listing.qualifications',

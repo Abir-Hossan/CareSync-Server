@@ -4,7 +4,7 @@ import {MongoClient} from 'mongodb'
 import {initialize} from '../src/database.ts'
 
 const name='caresync_test'
-const tables=['users','doctorProfiles','clinics','clinicOperators','sessions']
+const tables=['users','doctorProfiles','clinics','clinicOperators','sessions','appointments','appointmentEvents']
 
 export function testTarget(env){
   const uri=env.TEST_MONGODB_URI
@@ -32,11 +32,12 @@ export function atlasTarget(){
   return uri
 }
 
-export async function fixture(t){
+export async function fixture(t,{retain=false}={}){
   const uri=process.env.CARESYNC_ATLAS==='1'?atlasTarget():testTarget(process.env)
   let client
   try{
     client=new MongoClient(uri,{serverSelectionTimeoutMS:8000,ignoreUndefined:true})
+    if(process.env.CARESYNC_ATLAS==='1'&&!client.options.tls)throw Error('TLS required')
     await client.connect()
   }catch{await client?.close();throw Error('Isolated MongoDB unavailable')}
   const db=client.db(name)
@@ -44,7 +45,7 @@ export async function fixture(t){
   const identity=async table=>(await db.listCollections({name:table}).next())?.info?.uuid?.toString('hex')
   t.after(async()=>{
     try{
-      for(const [table,id] of [...owned].reverse()){
+      if(!retain)for(const [table,id] of [...owned].reverse()){
         if(db.databaseName!==name || !tables.includes(table) || !id || await identity(table)!==id)
           throw Error('Refusing cleanup of unknown collection')
         await db.collection(table).drop()
