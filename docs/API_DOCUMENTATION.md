@@ -57,6 +57,24 @@ List filters are single-valued. Omit unused parameters.
 | sort | relevance (name matches first), name, fee (ascending, unknown last), rating (descending). Ties use professionalName then profile UUID |
 | page | Positive integer through 99999, default 1 |
 
-List data includes items, total, page, pageSize (6) and up to 200 sorted published departments. Each item exposes the profile _id, professionalName, biography, optional specialization, department, title, photo and feeCents, modes, at most one matching upcoming slot, active clinics, rating (nullable) and reviewCount. Use the profile _id for detail, distinct from the user ID used by the protected doctor edit route. Detail additionally includes available registration, years, qualifications, conditions, future slots and published review excerpts. No booking, save or review write endpoint is provided.
+List data includes items, total, page, pageSize (6) and up to 200 sorted published departments. Each item exposes the profile _id, professionalName, biography, optional specialization, department, title, photo and feeCents, modes, at most one matching upcoming slot, active clinics, rating (nullable) and reviewCount. Use the profile _id for detail, distinct from the user ID used by the protected doctor edit route. Detail additionally includes available registration, years, qualifications, conditions, future slots and published review excerpts. Phase 03 introduced no writes. See Phase 04 below for booking.
 
 Unknown or repeated parameters and invalid identifiers return 400. Missing and ineligible profiles both return 404. Throttled requests return 429. Existing CORS, error handling and protected route rules still apply. Editing a professional profile withdraws it from publication until reviewed.
+
+## Phase 04 · In-person scheduling
+
+Paths include /api. Existing JSON envelopes, no-store policy and active cookie authentication apply. Mutations require an allowed Origin, X-CareSync header value 1 and JSON. Unknown input keys are rejected. Use UUIDs and ISO UTC timestamps. Internal user IDs never select the acting patient or doctor.
+
+| Method and path | Caller and input | Success data |
+|---|---|---|
+| GET /api/specialists/:id | Public, profile UUID, no query | Existing detail plus offers with slotId, at, terms and venue (name, address, timeZone). Only these are bookable. Use profile feeCents in USD. |
+| GET /api/availability | DOCTOR, no query | Own eligible venues with clinicId, enabled flag for mode and fee, open offers with clinicId and unavailable managed times for removal |
+| POST /api/availability | DOCTOR, clinicId and at | 201 null. UTC half-hour boundary strictly in future within 180 days. |
+| PATCH /api/availability/:id | DOCTOR, own open slot UUID, action equal to remove | 200 null. Remove then publish separately to change an open time. |
+| POST /api/appointments | PATIENT, profileId, slotId, new requestId and exact 64-character terms digest from offer | 201 receipt after commit. Retry identical body for 200 current receipt. Never send price, patient, duration or end time. |
+| GET /api/appointments | PATIENT or DOCTOR, optional view (upcoming default, past or cancelled), date (UTC YYYY-MM-DD), page (1–9999 default 1) | items and more, ten per page. Doctors get upcoming only. Past means start reached, not proof of attendance. |
+| PATCH /api/appointments/:id | Owning PATIENT, appointment reference UUID, state equal to cancelled | 200 cancelled receipt before start only. Repeat returns 409. |
+
+Receipts contain reference, venue, startAt, endAt, durationMinutes, state, specialist, feeCents, currency, payment (at-clinic) and optional cancelledAt. Doctor rows contain reference, venue, startAt, endAt, durationMinutes, state and patientName when available. Payment describes the arrangement only. No paid status.
+
+Errors include 400 malformed inputs, 401 missing or expired session, 403 role/account/origin, 404 withheld profile or unknown/foreign appointment, 409 capacity, stale terms, overlap or transition conflict, 415 media type, 429 throttled and 503 transaction unavailable or uncertain. Re-read availability on stale conflicts. For uncertain submissions consult the list and reuse the same request before creating a new intent. Shared appointment/availability limits per IP per 15 minutes are 120 reads and 60 mutations. Existing public specialist limit is separate.
