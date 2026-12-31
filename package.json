@@ -2,6 +2,8 @@
   "name": "caresync-server",
   "private": true,
   "type": "module",
+  "engines": { "node": "24.x" },
+  "packageManager": "npm@11.21.3",
   "scripts": {
     "dev": "node --env-file=.env --watch src/server.ts",
     "build": "tsc",
@@ -9,7 +11,7 @@
     "mongo:local": "node scripts/local-mongo.mjs",
     "lint": "eslint src --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/assistant.mjs tests/analytics.mjs tests/stages.mjs tests/api.mjs tests/auth.mjs tests/directory.mjs tests/appointments.mjs",
+    "test": "node --test tests/assistant.mjs tests/analytics.mjs tests/stages.mjs tests/api.mjs tests/auth.mjs tests/directory.mjs tests/appointments.mjs tests/staging.mjs",
     "test:appointments": "node --test tests/appointments.live.mjs",
     "test:appointments:atlas": "node tests/appointments.atlas.mjs",
     "test:atlas": "node tests/atlas.mjs",

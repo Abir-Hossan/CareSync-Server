@@ -63,7 +63,7 @@ export function routes(store:Store,settings:Settings,send?:Delivery){
   })
   const publicRead=throttle(180)
   api.get('/capabilities',publicRead,(_req,res)=>{
-    ok(res,{google:!!settings.googleId,recovery:!!(settings.webhook||send),assistant:!!settings.assistant,payments:!!settings.merchant})
+    ok(res,{google:!!settings.googleId,recovery:!settings.recoveryDisabled&&!!(settings.webhook||send),assistant:!!settings.assistant,payments:!!settings.merchant})
   })
   api.get('/specialists',publicRead,async(req,res)=>{
     ok(res,await directory(store,filters.parse(req.query)))
@@ -111,11 +111,12 @@ export function routes(store:Store,settings:Settings,send?:Delivery){
     ok(res,profile)
   })
   api.post('/auth/forgot-password',throttle(5),async(req,res)=>{
-      if(!settings.webhook&&!send)throw new Problem(503,'Password recovery delivery is unavailable')
+      if(settings.recoveryDisabled||(!settings.webhook&&!send))throw new Problem(503,'Password recovery delivery is unavailable')
       await requestReset(store,req.body,settings,send??delivery(settings))
     ok(res.status(202))
   })
   api.post('/auth/reset-password',throttle(10),async(req,res)=>{
+    if(settings.recoveryDisabled)throw new Problem(503,'Password recovery delivery is unavailable')
     await reset(store,req.body)
     ok(res)
   })

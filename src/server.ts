@@ -3,19 +3,13 @@ import {createApp,log} from './app.ts'
 import {config} from './config.ts'
 import {connect} from './database.ts'
 import {once} from 'node:events'
+import {bindHost} from './listener.ts'
 
-const settings=config(process.env)
 async function start(){
+  const settings=config(process.env)
   const db=await connect(settings)
-  try{
-    const topology=await db.store.client.db('admin').command({hello:1})
-    if(!topology.setName&&topology.msg!=='isdbgrid'){
-      log('MongoDB replica set or sharded cluster required for scheduling',503)
-      throw Error('Transaction-capable database required')
-    }
-  }catch(error){await db.close();throw error}
-  const app=createApp(settings,db.store)
-  const server=settings.production?app.listen(settings.port):app.listen(settings.port,'127.0.0.1')
+  const app=createApp(settings,db.store,undefined,db.ready)
+  const server=app.listen(settings.port,bindHost(settings.production))
   try{await once(server,'listening')}
   catch(error){log('listen failed',500);await db.close();throw error}
   log('listening',200)

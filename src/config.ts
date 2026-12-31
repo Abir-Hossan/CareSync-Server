@@ -1,6 +1,9 @@
 import {randomBytes} from 'node:crypto'
 const localSigningKey=randomBytes(32).toString('base64url')
 import {providerConfig} from './assistant.ts'
+import {assertStagingTarget,stagingClient,stagingApi,stagingDatabase} from './staging.ts'
+import {trustedProxyIps} from './proxy.ts'
+import {isIP} from 'node:net'
 export function config(env: NodeJS.ProcessEnv) {
   function required(key: string) {
     const value = env[key]?.trim()
@@ -14,6 +17,15 @@ export function config(env: NodeJS.ProcessEnv) {
   }
   const mode = required('NODE_ENV')
   if (!['development','test','production'].includes(mode)) throw Error('Invalid NODE_ENV')
+  const production=mode==='production'
+  const deployment=production?required('DEPLOYMENT_ENV'):mode
+  if(production?!['staging','production'].includes(deployment):!!env.DEPLOYMENT_ENV&&env.DEPLOYMENT_ENV!==mode)
+    throw Error('Invalid DEPLOYMENT_ENV')
+  const staging=deployment==='staging'
+  const recoveryMode=production?required('PASSWORD_RECOVERY_MODE'):'local'
+  if(production&&recoveryMode!==(staging?'disabled':'enabled'))throw Error('Invalid PASSWORD_RECOVERY_MODE')
+  const recoveryDisabled=staging
+  const proxyIps=trustedProxyIps(env.RENDER_TRUSTED_PROXY_IPS,production)
   const level = required('LOG_LEVEL')
   if (!['info','error'].includes(level)) throw Error('Invalid LOG_LEVEL')
   const origins = new Set(required('ALLOWED_ORIGINS').split(',').map(s => s.trim()))
@@ -29,7 +41,11 @@ export function config(env: NodeJS.ProcessEnv) {
   if(!/^mongodb(\+srv)?:\/\/[^/\s]+/.test(uri)) throw Error('Invalid MONGODB_URI')
   const database=required('MONGODB_DB_NAME')
   if(!/^[a-zA-Z0-9_-]{1,60}$/.test(database)) throw Error('Invalid MONGODB_DB_NAME')
-  const production=mode==='production'
+  if(staging){
+    if(origins.size!==1||!origins.has(stagingClient)||required('CLIENT_URL')!==stagingClient)
+      throw Error('Unapproved staging client origin')
+    assertStagingTarget(uri,database)
+  }else if(database.toLowerCase()===stagingDatabase||origins.has(stagingClient))throw Error('Reserved staging target')
   if(mode!=='test' && /^caresync_test(?:_|$)/i.test(database))throw Error('Reserved database name')
   if(production){
     const query=new URLSearchParams(uri.split('?')[1])
@@ -40,15 +56,22 @@ export function config(env: NodeJS.ProcessEnv) {
   }
   const webhook=env.RESET_WEBHOOK_URL?.trim()
   const key=env.RESET_WEBHOOK_KEY
-  if(production||webhook){
+  if(recoveryDisabled&&(webhook||key))throw Error('Staging recovery must not have delivery configuration')
+  if(!recoveryDisabled&&(production||webhook||key)){
     const url=URL.parse(webhook||'')
-    if(!url||url.username||url.password||url.search||url.hash||
+    if(!url||url.username||url.password||/[?#]/.test(webhook||'')||
       (url.protocol!=='https:' && (production||url.origin!=='http://127.0.0.1:4020'))||
       !key||key.length<32) throw Error('Invalid reset delivery configuration')
+    // Reject obvious non-deliverable examples. Actual provider ownership/delivery is an operational gate.
+    if(production&&(!url.hostname.includes('.')||isIP(url.hostname)||
+      /(?:^|\.)(?:localhost|local|example|invalid|test|example\.com|example\.net|example\.org)$/.test(url.hostname)||
+      /^(?:dummy|placeholder|changeme|replace|example|test|your[-_])/i.test(key)||new Set(key).size<8))
+      throw Error('Invalid reset delivery configuration')
   }
   const jwtKey=env.JWT_SECRET?.trim()||(production?'':localSigningKey)
   if(!/^[A-Za-z0-9_-]{43,128}$/.test(jwtKey)||jwtKey===key)throw Error('Invalid JWT_SECRET')
   const origin=env.PUBLIC_API_ORIGIN?.trim()||''
+  if((staging&&origin&&origin!==stagingApi)||(!staging&&origin===stagingApi))throw Error('Unapproved staging API origin')
   const googleId=env.GOOGLE_CLIENT_ID?.trim()||'',googleSecret=env.GOOGLE_CLIENT_SECRET?.trim()||''
   const merchant=env.SSL_STORE_ID?.trim()||'',merchantKey=env.SSL_STORE_PASSWORD?.trim()||''
   if(!!merchant!==!!merchantKey||!!googleId!==!!googleSecret)throw Error('Incomplete provider settings')
@@ -57,7 +80,7 @@ export function config(env: NodeJS.ProcessEnv) {
     if(url.origin!==origin||(url.protocol!=='https:'&&(production||merchant||!['localhost','127.0.0.1'].includes(url.hostname))))throw Error('Invalid API origin')
   }
   return {holdMs:600000,origin,googleId,googleSecret,merchant,merchantKey,imgbb:env.IMGBB_KEY?.trim()||'',jwtKey,assistant:providerConfig(env),origins,level,port:number('PORT',65535),limit:number('BODY_LIMIT_BYTES',10485760),
-    production,uri,database,webhook,key,client:required('CLIENT_URL'),
+    production,staging,recoveryDisabled,proxyIps,uri,database,webhook,key,client:required('CLIENT_URL'),
     sessionMs:number('SESSION_TTL_SECONDS',86400)*1000,resetMs:number('PASSWORD_RESET_TTL',3600)*1000}
 }
 export type Settings = ReturnType<typeof config>

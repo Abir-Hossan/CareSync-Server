@@ -3,6 +3,7 @@ import {MongoClient,type Db} from 'mongodb'
 import type {z} from 'zod'
 import type {User,doctor,clinic,membership,session} from './models.ts'
 import type {Settings} from './config.ts'
+import {assertStagingTarget,assertStagingIdentity,assertTransactionTopology} from './staging.ts'
 
 export function collections(db:Db){
   return {
@@ -51,18 +52,27 @@ export async function initialize(db:Db){
   return store
 }
 
+// Validate topology and authenticated role before any index creation or cleanup.
+export async function initializeConnected(client:MongoClient,settings:Settings){
+  const admin=client.db('admin')
+  assertTransactionTopology(await admin.command({hello:1},{timeoutMS:4000}))
+  if(settings.staging)assertStagingIdentity(await admin.command({connectionStatus:1},{timeoutMS:4000}))
+  return initialize(client.db(settings.database))
+}
+
 export async function connect(settings:Settings){
+  if(settings.staging)assertStagingTarget(settings.uri,settings.database)
   const client=new MongoClient(settings.uri,{...(settings.production?{tls:true}:{}),serverSelectionTimeoutMS:5000,maxPoolSize:20,
     ignoreUndefined:true,writeConcern:{w:'majority'}})
   try {
     await client.connect()
-    const db=client.db(settings.database)
-    const store=await initialize(db)
+    const store=await initializeConnected(client,settings)
+    const ready=async()=>{await client.db(settings.database).command({ping:1},{timeoutMS:1500})}
     const cleanup=setInterval(()=>{
       store.users.updateMany({resetExpires:{$lte:new Date()}},
         {$unset:{resetHash:'',resetExpires:''}}).catch(()=>console.error('Reset cleanup failed'))
     },600000).unref()
-    return {store,close:async()=>{clearInterval(cleanup);await client.close()}}
+    return {store,ready,close:async()=>{clearInterval(cleanup);await client.close()}}
   }catch(error){await client.close();throw error}
 }
 

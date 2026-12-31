@@ -7,6 +7,7 @@ import express, {type ErrorRequestHandler} from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
 import type {Settings} from './config.ts'
+import {proxyTrust} from './proxy.ts'
 
 export function log(event: string, status: number, method?: string) {
   console.log(JSON.stringify({time: new Date(), event, status, method}))
@@ -27,9 +28,10 @@ const errors: ErrorRequestHandler = (error: unknown, req, res, next) => {
   res.status(status).json({success:false, message:status === 500 ? 'Internal error' : 'Invalid request'})
 }
 
-export function createApp(settings: Settings,store:Store,send?:Delivery) {
+export function createApp(settings: Settings,store:Store,send?:Delivery,ready?:()=>Promise<void>) {
   const app = express()
   app.disable('x-powered-by')
+  app.set('trust proxy',proxyTrust(settings.proxyIps))
   app.use(helmet())
   app.use('/api/payments',payments(store,settings))
   app.use((req,res,next) => {
@@ -50,6 +52,25 @@ export function createApp(settings: Settings,store:Store,send?:Delivery) {
   app.get('/api/health', (req,res) => {
     res.set('Cache-Control','no-store').json({
       success:true, message:'CareSync API is running', timestamp:new Date().toISOString()
+    })
+  })
+  // A single shared bounded probe avoids simultaneous unbounded database checks.
+  // The underlying MongoDB ping also has a shorter driver-level timeout.
+  let pending:Promise<boolean>|undefined
+  function readiness(){
+    if(!ready)return Promise.resolve(false)
+    if(!pending){
+      const probe=Promise.resolve().then(ready).then(()=>true,()=>false)
+      let timer:ReturnType<typeof setTimeout>
+      const deadline=new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),2000)})
+      pending=Promise.race([probe,deadline]).finally(()=>{clearTimeout(timer);pending=undefined})
+    }
+    return pending
+  }
+  app.get('/api/ready', async (_req,res)=>{
+    const available=await readiness()
+    res.set('Cache-Control','no-store').status(available?200:503).json({
+      success:available,message:available?'CareSync API is ready':'Service unavailable'
     })
   })
   app.use('/api',routes(store,settings,send))
