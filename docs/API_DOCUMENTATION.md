@@ -97,3 +97,16 @@ Paths below are relative to /api. Existing JSON envelope, credentials and origin
 |POST /assistant|Patient|message 3 to 500 characters and consent true. Returns kind directory with department, urgent, unknown or offline. 10 requests per 15 minutes.|
 
 Appointment stage is separate from reservation state. The confirmed reservation continues to protect the slot after attendance. Clinical fields remain embedded in the appointment and are omitted from ordinary listing responses. The unique appointmentEvents index on appointmentId and type applies to stage changes. Monthly aggregation uses match, group and project after scope resolution. Clinic scopes use current active memberships. The rating-sorted first directory page also returns up to five recent published reviews.
+
+## Local UI availability and consistency contract
+
+- `GET /capabilities` (public, read-limited): booleans `google`, `recovery`, `assistant`, `payments`. These indicate configuration only; never return provider credentials or claim successful provider connectivity.
+- `POST /auth/forgot-password`: 503 if delivery is not configured; otherwise the existing generic 202 behavior and reset token rules apply.
+- `GET /specialists`: `publishedTotal` counts eligible published profiles for the requested mode before narrower filters. `total` counts matches after filters; `departments` is mode-scoped.
+- `GET /admin/applications`: pending application records include `createdAt` alongside the existing safe account representation.
+- `GET /admin/overview`: department counts require a verified published doctor with an active doctor account.
+- `GET /analytics/operator`: returns authorized `clinics` metadata (name, city/address when available, status) and, for doctors, `published` and `verificationStatus`. Existing active-venue financial scope is unchanged.
+
+### Assigned clinic description
+
+`GET /analytics/operator` returns the assigned clinic `_id` and public `description` for clinic operators, in addition to name, location and status. Doctors receive the existing display-only clinic metadata. `PATCH /clinics/:id` accepts `{description: string}` (maximum 1000 characters), requires `CLINIC_OPERATOR` with the matching membership or `ADMIN`, and updates an active clinic. Unauthorized actors receive 403; inactive/missing clinics are not updated. No additional permission or new endpoint was introduced.
