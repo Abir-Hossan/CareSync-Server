@@ -2,14 +2,19 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {request} from 'node:http'
-import {randomUUID,randomBytes} from 'node:crypto'
+import {randomUUID,randomBytes,createHash,createHmac} from 'node:crypto'
 import {config} from '../src/config.ts'
 import {createApp} from '../src/app.ts'
 import {bindHost} from '../src/listener.ts'
 import {initializeConnected,connect} from '../src/database.ts'
-import {assertTransactionTopology,assertStagingIdentity,stagingClient,stagingDatabase,stagingUser} from '../src/staging.ts'
+import {assertTransactionTopology,assertStagingIdentity,stagingDatabase,stagingUser} from '../src/staging.ts'
 import {memory} from './store.mjs'
-import {stagingEnv} from './staging-fixture.mjs'
+import {stagingEnv,stagingClient} from './staging-fixture.mjs'
+function proofHeaders(secret,method,path,body,headers,now=Date.now()){
+  const ts=String(now),nonce=randomBytes(16).toString('hex')
+  const payload=JSON.stringify([method,path,ts,nonce,createHash('sha256').update(body).digest('hex'),...['cookie','origin','x-caresync','content-type','accept'].map(k=>headers.get(k)||'')])
+  return {'x-caresync-proxy-time':ts,'x-caresync-proxy-nonce':nonce,'x-caresync-proxy-proof':createHmac('sha256',secret).update(payload).digest('hex')}
+}
 
 test('staging fails closed on database, URI identity, deployment mode, origin and webhook drift',async()=>{
   const env=stagingEnv()
@@ -30,7 +35,7 @@ test('staging fails closed on database, URI identity, deployment mode, origin an
     {PUBLIC_API_ORIGIN:'https://other.example'},
     {PASSWORD_RECOVERY_MODE:'enabled'},{PASSWORD_RECOVERY_MODE:''},
     {RESET_WEBHOOK_URL:'https://dummy.invalid/reset'},{RESET_WEBHOOK_KEY:randomUUID()},
-    {RENDER_TRUSTED_PROXY_IPS:'0.0.0.0'},{RENDER_TRUSTED_PROXY_IPS:'10.0.0.0/8'}
+    {CARESYNC_PROXY_SECRET:''},{CARESYNC_STAGING_ORIGIN:'https://evil.example'},{GOOGLE_CLIENT_ID:'synthetic-disabled'},{RENDER_TRUSTED_PROXY_IPS:'0.0.0.0'},{RENDER_TRUSTED_PROXY_IPS:'10.0.0.0/8'}
   ])assert.throws(()=>config({...env,...changes}),undefined,JSON.stringify(Object.keys(changes)))
   // Defense in depth: direct connect rejects a tampered settings object without opening a connection.
   await assert.rejects(connect({...config(env),database:'caresync'}),/Unapproved staging database target/)
@@ -38,12 +43,12 @@ test('staging fails closed on database, URI identity, deployment mode, origin an
 
 test('production cannot disable recovery or use obvious dummy delivery config',()=>{
   const env=stagingEnv({DEPLOYMENT_ENV:'production',PASSWORD_RECOVERY_MODE:'enabled',CLIENT_URL:'https://app.example.org',
-    ALLOWED_ORIGINS:'https://app.example.org',PUBLIC_API_ORIGIN:'',
+    ALLOWED_ORIGINS:'https://app.example.org',PUBLIC_API_ORIGIN:'',CARESYNC_STAGING_ORIGIN:'',
     MONGODB_DB_NAME:'synthetic_production_fixture',MONGODB_URI:'mongodb://fixture.invalid/synthetic_production_fixture',
-    RESET_WEBHOOK_URL:'https://fixture-mail.abirhossan.com/reset',RESET_WEBHOOK_KEY:randomBytes(32).toString('base64url')})
+    RESET_WEBHOOK_URL:'https://fixture-mail.example.edu/reset',RESET_WEBHOOK_KEY:randomBytes(32).toString('base64url')})
   assert.equal(config(env).recoveryDisabled,false)
   for(const overrides of [{PASSWORD_RECOVERY_MODE:'disabled'},{RESET_WEBHOOK_URL:''},{RESET_WEBHOOK_KEY:''},
-    {RESET_WEBHOOK_URL:'https://dummy.invalid/reset'},{RESET_WEBHOOK_URL:'https://example.com/reset'},{RESET_WEBHOOK_URL:'https://fixture-mail.abirhossan.com/reset?'},
+    {RESET_WEBHOOK_URL:'https://dummy.invalid/reset'},{RESET_WEBHOOK_URL:'https://example.com/reset'},{RESET_WEBHOOK_URL:'https://fixture-mail.example.edu/reset?'},
     {RESET_WEBHOOK_URL:'https://127.0.0.1/reset'},{RESET_WEBHOOK_KEY:'dummy-'+randomUUID()}])
     assert.throws(()=>config({...env,...overrides}))
 })
@@ -82,9 +87,12 @@ async function launch(t,settings,store=memory(),send,ready){
   const server=app.listen(0,'127.0.0.1')
   await once(server,'listening');t.after(()=>server.close())
   const base='http://127.0.0.1:'+server.address().port+'/api'
-  const call=(path,body,cookie='',extra={})=>fetch(base+path,{method:body?'POST':'GET',
-    headers:{Origin:stagingClient,'X-CareSync':'1','Content-Type':'application/json',...(cookie?{Cookie:cookie}:{}),...extra},
-    ...(body?{body:JSON.stringify(body)}:{})})
+  const call=(path,body,cookie='',extra={})=>{
+    const method=body?'POST':'GET',data=body?JSON.stringify(body):''
+    const headers=new Headers({Origin:stagingClient,'X-CareSync':'1','Content-Type':'application/json',Accept:'*/*',...(cookie?{Cookie:cookie}:{}),...extra})
+    for(const [k,v] of Object.entries(proofHeaders(settings.proxySecret,method,'/api'+path,Buffer.from(data),headers)))headers.set(k,v)
+    return fetch(base+path,{method,headers,...(body?{body:data}:{})})
+  }
   return {server,call,app}
 }
 
@@ -144,18 +152,16 @@ test('production binding and local binding',async t=>{
   }
 })
 
-test('proxy trust is explicit; untrusted peer and forged left-hand forwarding cannot evade throttling',async t=>{
-  const {server}=await launch(t,config(stagingEnv({RENDER_TRUSTED_PROXY_IPS:'127.0.0.2'})))
-  const identity={email:'nonexistent@example.test',password:'SyntheticWrongPassword!'}
-  const call=(localAddress,forwarded)=>new Promise((resolve,reject)=>{
-    const req=request({hostname:'127.0.0.1',port:server.address().port,path:'/api/auth/login',method:'POST',localAddress,
-      headers:{Origin:stagingClient,'X-CareSync':'1','Content-Type':'application/json','X-Forwarded-For':forwarded}},
-    res=>{res.resume();res.on('end',()=>resolve(res.statusCode))})
-    req.on('error',reject);req.end(JSON.stringify(identity))
-  })
-  for(let i=1;i<=10;i++)assert.equal(await call('127.0.0.1','192.0.2.'+i),401)
-  assert.equal(await call('127.0.0.1','198.51.100.9'),429)
-  for(let i=1;i<=10;i++)assert.equal(await call('127.0.0.2','192.0.2.'+i+', 198.51.100.7'),401)
-  assert.equal(await call('127.0.0.2','203.0.113.8, 198.51.100.7'),429)
-  assert.equal(await call('127.0.0.2','203.0.113.8, 198.51.100.8'),401)
+test('staging rejects direct and replayed requests; forwarded spoof cannot evade shared throttling',async t=>{
+  const settings=config(stagingEnv())
+  const {server,call}=await launch(t,settings)
+  const base='http://127.0.0.1:'+server.address().port+'/api'
+  const body={email:'nonexistent@example.test',password:'SyntheticWrongPassword!'}
+  assert.equal((await fetch(base+'/capabilities',{headers:{Origin:stagingClient}})).status,403)
+  const headers=new Headers({Accept:'*/*'})
+  for(const [k,v] of Object.entries(proofHeaders(settings.proxySecret,'GET','/api/capabilities',Buffer.alloc(0),headers)))headers.set(k,v)
+  assert.equal((await fetch(base+'/capabilities',{headers})).status,200)
+  assert.equal((await fetch(base+'/capabilities',{headers})).status,403)
+  for(let i=1;i<=10;i++)assert.equal((await call('/auth/login',body,'',{'X-Forwarded-For':'192.0.2.'+i})).status,401)
+  assert.equal((await call('/auth/login',body,'',{'X-Forwarded-For':'198.51.100.9'})).status,429)
 })

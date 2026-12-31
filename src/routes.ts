@@ -19,9 +19,9 @@ import {clinic,doctor,email,id,name,profileFields,safe} from './models.ts'
 import {assign,createClinic,found,review} from './provision.ts'
 
 const ok=(res:Response,data:unknown=null)=>res.json({success:true,data})
-const throttle=(limit:number):RequestHandler=>{
+const makeThrottle=(limit:number,staging:boolean):RequestHandler=>{
   const limiter=rateLimit({windowMs:15*60*1000,limit,standardHeaders:true,
-    legacyHeaders:false,message:{success:false,message:'Too many attempts. Try again later.'}})
+    legacyHeaders:false,...(staging?{keyGenerator:()=> 'staging-shared'}:{}),message:{success:false,message:'Too many attempts. Try again later.'}})
   return (req,res,next)=>{
     // Async authentication can finish after the peer has closed its socket.
     // Stop that request here; do not advance it into a protected handler.
@@ -34,6 +34,7 @@ const throttle=(limit:number):RequestHandler=>{
 
 export function routes(store:Store,settings:Settings,send?:Delivery){
   const api=Router()
+  const throttle=(limit:number)=>makeThrottle(limit,settings.staging)
   const cookie=settings.production?'__Host-caresync':'caresync'
   const options:CookieOptions={path:'/',httpOnly:true,secure:settings.production,sameSite:'lax'}
   const auth=requireAuth(store,cookie,settings.jwtKey)

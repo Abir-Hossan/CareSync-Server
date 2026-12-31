@@ -7,6 +7,7 @@ import express, {type ErrorRequestHandler} from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
 import type {Settings} from './config.ts'
+import {stagingProxy} from './proxy-auth.ts'
 import {proxyTrust} from './proxy.ts'
 
 export function log(event: string, status: number, method?: string) {
@@ -33,7 +34,8 @@ export function createApp(settings: Settings,store:Store,send?:Delivery,ready?:(
   app.disable('x-powered-by')
   app.set('trust proxy',proxyTrust(settings.proxyIps))
   app.use(helmet())
-  app.use('/api/payments',payments(store,settings))
+  if(settings.staging)app.use(stagingProxy(settings))
+  if(!settings.staging)app.use('/api/payments',payments(store,settings))
   app.use((req,res,next) => {
     res.on('finish', () => {
       if (settings.level === 'info' || res.statusCode >= 500)
@@ -47,8 +49,10 @@ export function createApp(settings: Settings,store:Store,send?:Delivery,ready?:(
     next()
   })
   app.use(cors({origin: [...settings.origins], credentials:true, methods:['GET','HEAD','POST','PATCH'], allowedHeaders:['Content-Type','X-CareSync']}))
-  app.use(['/api/auth/register','/api/auth/avatar'],express.json({limit:1250000}))
-  app.use(express.json({limit:settings.limit}))
+  if(!settings.staging){
+    app.use(['/api/auth/register','/api/auth/avatar'],express.json({limit:1250000}))
+    app.use(express.json({limit:settings.limit}))
+  }
   app.get('/api/health', (req,res) => {
     res.set('Cache-Control','no-store').json({
       success:true, message:'CareSync API is running', timestamp:new Date().toISOString()

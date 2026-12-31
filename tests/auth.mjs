@@ -207,7 +207,7 @@ test('production cookie scope and fail-closed configuration',async t=>{
   for(const attribute of ['Secure','Path=/','HttpOnly','SameSite=Lax'])assert.ok(header.includes(attribute))
   assert.doesNotMatch(header,/Domain=/i)
   const prod={...env,NODE_ENV:'production',DEPLOYMENT_ENV:'production',PASSWORD_RECOVERY_MODE:'enabled',CLIENT_URL:'https://ui.example',ALLOWED_ORIGINS:'https://ui.example',
-    JWT_SECRET:randomUUID()+randomUUID(),RESET_WEBHOOK_URL:'https://fixture-mail.abirhossan.com/deliver',RESET_WEBHOOK_KEY:randomUUID()}
+    JWT_SECRET:randomUUID()+randomUUID(),RESET_WEBHOOK_URL:'https://fixture-mail.example.edu/deliver',RESET_WEBHOOK_KEY:randomUUID()}
   assert.equal(config(prod).production,true)
   for(const changes of [{MONGODB_URI:'mongodb://host/?tls=false'},{RESET_WEBHOOK_URL:'http://provider.example'},
     {ALLOWED_ORIGINS:'*'},{RESET_WEBHOOK_KEY:''}])assert.throws(()=>config({...prod,...changes}))

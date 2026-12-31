@@ -12,7 +12,7 @@ const {cert,key}=JSON.parse(readFileSync(0,'utf8'))
 const origin='https://ui.example'
 const settings=config({...parseEnv(readFileSync(new URL('../.env.example',import.meta.url),'utf8')),
   NODE_ENV:'production',DEPLOYMENT_ENV:'production',PASSWORD_RECOVERY_MODE:'enabled',CLIENT_URL:origin,ALLOWED_ORIGINS:origin,LOG_LEVEL:'error',
-  JWT_SECRET:randomUUID()+randomUUID(),RESET_WEBHOOK_URL:'https://fixture-mail.abirhossan.com/reset',RESET_WEBHOOK_KEY:randomUUID()})
+  JWT_SECRET:randomUUID()+randomUUID(),RESET_WEBHOOK_URL:'https://fixture-mail.example.edu/reset',RESET_WEBHOOK_KEY:randomUUID()})
 const server=createServer({cert,key},createApp(settings,memory(),async()=>{}))
 server.listen(0,'127.0.0.1')
 await once(server,'listening')

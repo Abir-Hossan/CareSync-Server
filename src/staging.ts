@@ -1,7 +1,5 @@
 import {MongoClient} from 'mongodb'
 
-export const stagingClient='https://app-staging.abirhossan.com'
-export const stagingApi='https://api-staging.abirhossan.com'
 export const stagingDatabase='caresync_staging'
 export const stagingUser='caresync_staging'
 

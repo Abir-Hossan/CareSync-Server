@@ -1,7 +1,7 @@
 import {randomBytes} from 'node:crypto'
 const localSigningKey=randomBytes(32).toString('base64url')
 import {providerConfig} from './assistant.ts'
-import {assertStagingTarget,stagingClient,stagingApi,stagingDatabase} from './staging.ts'
+import {assertStagingTarget,stagingDatabase} from './staging.ts'
 import {trustedProxyIps} from './proxy.ts'
 import {isIP} from 'node:net'
 export function config(env: NodeJS.ProcessEnv) {
@@ -41,11 +41,15 @@ export function config(env: NodeJS.ProcessEnv) {
   if(!/^mongodb(\+srv)?:\/\/[^/\s]+/.test(uri)) throw Error('Invalid MONGODB_URI')
   const database=required('MONGODB_DB_NAME')
   if(!/^[a-zA-Z0-9_-]{1,60}$/.test(database)) throw Error('Invalid MONGODB_DB_NAME')
+  const stagingClient=env.CARESYNC_STAGING_ORIGIN?.trim()||''
+  const proxySecret=env.CARESYNC_PROXY_SECRET||''
   if(staging){
-    if(origins.size!==1||!origins.has(stagingClient)||required('CLIENT_URL')!==stagingClient)
+    if(!/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/.test(stagingClient)||
+      !/^[A-Za-z0-9_-]{43,128}$/.test(proxySecret)||new Set(proxySecret).size<16||proxyIps.length||
+      origins.size!==1||!origins.has(stagingClient)||required('CLIENT_URL')!==stagingClient)
       throw Error('Unapproved staging client origin')
     assertStagingTarget(uri,database)
-  }else if(database.toLowerCase()===stagingDatabase||origins.has(stagingClient))throw Error('Reserved staging target')
+  }else if(database.toLowerCase()===stagingDatabase||(stagingClient&&origins.has(stagingClient)))throw Error('Reserved staging target')
   if(mode!=='test' && /^caresync_test(?:_|$)/i.test(database))throw Error('Reserved database name')
   if(production){
     const query=new URLSearchParams(uri.split('?')[1])
@@ -71,16 +75,18 @@ export function config(env: NodeJS.ProcessEnv) {
   const jwtKey=env.JWT_SECRET?.trim()||(production?'':localSigningKey)
   if(!/^[A-Za-z0-9_-]{43,128}$/.test(jwtKey)||jwtKey===key)throw Error('Invalid JWT_SECRET')
   const origin=env.PUBLIC_API_ORIGIN?.trim()||''
-  if((staging&&origin&&origin!==stagingApi)||(!staging&&origin===stagingApi))throw Error('Unapproved staging API origin')
+  if(staging&&origin&&origin!==stagingClient)throw Error('Unapproved staging API origin')
   const googleId=env.GOOGLE_CLIENT_ID?.trim()||'',googleSecret=env.GOOGLE_CLIENT_SECRET?.trim()||''
   const merchant=env.SSL_STORE_ID?.trim()||'',merchantKey=env.SSL_STORE_PASSWORD?.trim()||''
+  if(staging&&[googleId,googleSecret,merchant,merchantKey,env.IMGBB_KEY,env.ASSISTANT_ENDPOINT,env.ASSISTANT_KEY,env.ASSISTANT_MODEL].some(Boolean))throw Error('Staging providers disabled')
+  if(staging&&proxySecret===jwtKey)throw Error('Distinct proxy secret required')
   if(!!merchant!==!!merchantKey||!!googleId!==!!googleSecret)throw Error('Incomplete provider settings')
   if(merchant||googleId){
     const url=new URL(origin)
     if(url.origin!==origin||(url.protocol!=='https:'&&(production||merchant||!['localhost','127.0.0.1'].includes(url.hostname))))throw Error('Invalid API origin')
   }
   return {holdMs:600000,origin,googleId,googleSecret,merchant,merchantKey,imgbb:env.IMGBB_KEY?.trim()||'',jwtKey,assistant:providerConfig(env),origins,level,port:number('PORT',65535),limit:number('BODY_LIMIT_BYTES',10485760),
-    production,staging,recoveryDisabled,proxyIps,uri,database,webhook,key,client:required('CLIENT_URL'),
+    production,staging,recoveryDisabled,proxyIps,proxySecret,uri,database,webhook,key,client:required('CLIENT_URL'),
     sessionMs:number('SESSION_TTL_SECONDS',86400)*1000,resetMs:number('PASSWORD_RESET_TTL',3600)*1000}
 }
 export type Settings = ReturnType<typeof config>
