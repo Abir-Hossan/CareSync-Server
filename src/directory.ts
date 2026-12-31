@@ -67,7 +67,8 @@ export async function directory(store:Store,f:z.infer<typeof filters>,profileId?
         {$match:match},{$unwind:'$reviews'},{$sort:{'reviews.date':-1,_id:1}},{$limit:5},
         {$project:{_id:0,text:'$reviews.text',score:'$reviews.score',date:'$reviews.date'}}
       ]}:{}),
-      departments:[{$match:{department:{$type:'string'}}},{$group:{_id:'$department'}},{$sort:{_id:1}},{$limit:200}],
+      departments:[{$match:{department:{$type:'string'},...(f.mode?{modes:f.mode}:{})}},{$group:{_id:'$department'}},{$sort:{_id:1}},{$limit:200}],
+      publishedTotal:[...(f.mode?[{$match:{modes:f.mode}}]:[]),{$count:'count'}],
       total:[{$match:match},{$count:'count'}],
       items:[{$match:match},{$set:{rank,price:{$ifNull:['$feeCents',100000000]},
         rating:{$avg:'$reviews.score'},reviewCount:{$size:'$reviews'}}},
@@ -78,6 +79,6 @@ export async function directory(store:Store,f:z.infer<typeof filters>,profileId?
     }}
   ],{maxTimeMS:4000}).toArray()
   return {...(result.feedback?{feedback:result.feedback}:{}),items:result.items,total:result.total[0]?.count??0,page:f.page,pageSize,
-    departments:result.departments.map((d:{_id:string})=>d._id)}
+    publishedTotal:result.publishedTotal[0]?.count??0,departments:result.departments.map((d:{_id:string})=>d._id)}
 }
 
