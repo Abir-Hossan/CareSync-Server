@@ -54,3 +54,13 @@ Remove-Item Env:CARESYNC_PUBLICATION
 ```
 
 Only submit a reviewed listing; stale timestamps, inactive doctors and invalid venues fail closed. The approved doctor can then schedule slots; patients can book in-person and cancel. Optional external providers remain disabled with blank credentials. For tests use `node tests/isolated-run.mjs tests/appointments.live.mjs tests/mongo.integration.mjs tests/auth.live.mjs tests/directory.live.mjs tests/onboarding.live.mjs` with `MONGOD_PATH` set; this creates a separate disposable local replica set, not the persistent development database.
+
+## Service capability and directory consistency update (31 December 2026)
+
+`GET /api/capabilities` returns only four booleans (`google`, `recovery`, `assistant`, `payments`) indicating configured availability. No credential fields or live-provider success claims are returned. Unconfigured recovery returns 503 instead of accepting a request that cannot be delivered. Public specialist `publishedTotal` and department choices are scoped to the requested consultation mode; the filtered `total` remains separate. Admin department totals exclude suspended or non-doctor accounts. Doctor and clinic-operator analytics expose the caller's own associated clinic names and statuses, with financial activity still scoped by existing authorization rules. All fee amounts retain USD cents.
+
+For a production-mode smoke check when the usual local ports are occupied, use the existing `tests/isolated-run.mjs` to provision its own disposable replica set. Build the Client with `NEXT_PUBLIC_API_URL=http://127.0.0.1:4400/api`, then from Server set `$env:CARESYNC_SMOKE_ISOLATED='1'` and run `node tests/isolated-run.mjs tests/local-startup.mjs`. This uses ports 4400 and 3355, a unique database, and does not stop existing development services. Unset `CARESYNC_SMOKE_ISOLATED` and restore the usual Client API URL/rebuild afterward. The normal `node tests/local-startup.mjs` checks the documented local helper and default ports instead.
+
+## Clinic operator maintenance
+
+The existing `PATCH /api/clinics/:id` action is accessible from the assigned-clinic section of the operator dashboard. It accepts only the public description (up to 1000 characters), requires an active account and an assigned active clinic (or admin access), and does not edit clinic identity, status, booking data or other operator assignments. Department names are steward-reviewed listing metadata, not a separate department CRUD model.

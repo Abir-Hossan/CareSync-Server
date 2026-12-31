@@ -32,7 +32,7 @@ const throttle=(limit:number):RequestHandler=>{
   }
 }
 
-export function routes(store:Store,settings:Settings,send:Delivery=delivery(settings)){
+export function routes(store:Store,settings:Settings,send?:Delivery){
   const api=Router()
   const cookie=settings.production?'__Host-caresync':'caresync'
   const options:CookieOptions={path:'/',httpOnly:true,secure:settings.production,sameSite:'lax'}
@@ -62,6 +62,9 @@ export function routes(store:Store,settings:Settings,send:Delivery=delivery(sett
     }catch{res.redirect(settings.client+'/login?google=failed')}
   })
   const publicRead=throttle(180)
+  api.get('/capabilities',publicRead,(_req,res)=>{
+    ok(res,{google:!!settings.googleId,recovery:!!(settings.webhook||send),assistant:!!settings.assistant,payments:!!settings.merchant})
+  })
   api.get('/specialists',publicRead,async(req,res)=>{
     ok(res,await directory(store,filters.parse(req.query)))
   })
@@ -108,7 +111,8 @@ export function routes(store:Store,settings:Settings,send:Delivery=delivery(sett
     ok(res,profile)
   })
   api.post('/auth/forgot-password',throttle(5),async(req,res)=>{
-    await requestReset(store,req.body,settings,send)
+      if(!settings.webhook&&!send)throw new Problem(503,'Password recovery delivery is unavailable')
+      await requestReset(store,req.body,settings,send??delivery(settings))
     ok(res.status(202))
   })
   api.post('/auth/reset-password',throttle(10),async(req,res)=>{
@@ -162,7 +166,7 @@ export function routes(store:Store,settings:Settings,send:Delivery=delivery(sett
   })
   api.get('/admin/applications',auth,admin,async(req,res)=>{
     const pending=await store.users.find({accountStatus:'pending'}).sort({createdAt:1}).limit(100).toArray()
-    ok(res,pending.map(safe))
+      ok(res,pending.map(u=>({...safe(u),createdAt:u.createdAt})))
   })
   api.patch('/admin/users/:id/status',auth,admin,async(req,res)=>{
     ok(res,await review(store,req.account!._id,id.parse(req.params.id),req.body))

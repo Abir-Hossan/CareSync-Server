@@ -44,3 +44,10 @@ test('invalid environment',()=>{
   for(const changes of [{PORT:''},{ALLOWED_ORIGINS:'*'},{NODE_ENV:'production'},{MONGODB_URI:'invalid'}])
     assert.throws(()=>config({...env,...changes}))
 })
+
+test('capabilities reveal only availability, not provider configuration',async()=>{
+  const response=await call('/api/capabilities');assert.equal(response.status,200);assert.deepEqual((await response.json()).data,{google:false,recovery:false,assistant:false,payments:false})
+  const reset=await call('/api/auth/forgot-password',{method:'POST',headers:{origin:env.CLIENT_URL,'x-caresync':'1','content-type':'application/json'},body:JSON.stringify({email:'synthetic@example.test'})})
+  assert.equal(reset.status,503)
+  assert.equal((await reset.json()).message,'Password recovery delivery is unavailable')
+})
