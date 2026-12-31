@@ -21,7 +21,7 @@ test('real MongoDB public directory, isolation and withdrawal',async t=>{
     assert.equal(res.headers.get('cache-control'),'no-store')
     return (await res.json()).data
   }
-  assert.equal((await get()).total,0)
+  assert.equal((await get()).publishedTotal,0)
   const clinicId=randomUUID(),closed=randomUUID()
   await store.clinics.insertMany([{_id:clinicId,name:'Test Clinic',city:'London',status:'active'},
     {_id:closed,name:'PRIVATE',status:'suspended'}])
@@ -37,6 +37,8 @@ test('real MongoDB public directory, isolation and withdrawal',async t=>{
   await store.doctors.updateOne({_id:profile},{$set:{published:true}})
   const page=await get('?q=migr&mode=online&location=lond&min=12.99&max=13&date=2099-03-04&department=Neurology')
   assert.equal(page.total,1)
+  assert.equal(page.publishedTotal,1)
+  const noMatch=await get('?mode=in-person&q=nonexistent');assert.equal(noMatch.total,0);assert.equal(noMatch.publishedTotal,1);assert.deepEqual(noMatch.departments,['Neurology'])
   assert.equal(page.items[0].reviewCount,1)
   assert.equal(page.items[0].rating,4)
   assert.equal(page.items[0].slots.length,1)
