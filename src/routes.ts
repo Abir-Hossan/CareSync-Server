@@ -1,0 +1,254 @@
+import {initiate,history,reconcile} from './payments.ts'
+import {googleLogin,hostAvatar,nonce} from './providers.ts'
+import {png} from './image.ts'
+import {suggest} from './assistant.ts'
+import {advance,queue,transition} from './consultations.ts'
+import {adminSummary,operatorSummary,revenue} from './analytics.ts'
+import {inventory,manage,slotInput} from './availability.ts'
+import {book,cancel,intent,list,pageQuery} from './appointments.ts'
+import {directory,filters} from './directory.ts'
+import {Router,type CookieOptions,type Response,type RequestHandler} from 'express'
+import {isIP} from 'node:net'
+import {rateLimit} from 'express-rate-limit'
+import {z} from 'zod'
+import type {Store} from './database.ts'
+import type {Settings} from './config.ts'
+import {delivery,digest,login,Problem,register,requestReset,reset,type Delivery} from './auth.ts'
+import {clinicAccess,cookieValue,doctorOwner,forbidden,requireAuth,requireRole} from './access.ts'
+import {clinic,doctor,email,id,name,profileFields,safe} from './models.ts'
+import {assign,createClinic,found,review} from './provision.ts'
+
+const ok=(res:Response,data:unknown=null)=>res.json({success:true,data})
+const throttle=(limit:number):RequestHandler=>{
+  const limiter=rateLimit({windowMs:15*60*1000,limit,standardHeaders:true,
+    legacyHeaders:false,message:{success:false,message:'Too many attempts. Try again later.'}})
+  return (req,res,next)=>{
+    // Async authentication can finish after the peer has closed its socket.
+    // Stop that request here; do not advance it into a protected handler.
+    if(res.destroyed||res.writableEnded||req.socket.destroyed)return
+    // A live request without a valid IP must fail closed, never share a fallback key.
+    if(!req.ip||!isIP(req.ip))return next(new Problem(400,'Request IP unavailable'))
+    return limiter(req,res,next)
+  }
+}
+
+export function routes(store:Store,settings:Settings,send:Delivery=delivery(settings)){
+  const api=Router()
+  const cookie=settings.production?'__Host-caresync':'caresync'
+  const options:CookieOptions={path:'/',httpOnly:true,secure:settings.production,sameSite:'lax'}
+  const auth=requireAuth(store,cookie,settings.jwtKey)
+  const admin=requireRole('ADMIN')
+  api.use((req,res,next)=>{
+    res.set('Cache-Control','no-store')
+    next()
+  })
+  const googleCookie=cookie+'-google'
+  api.get('/auth/google',throttle(15),(_req,res)=>{
+    if(!settings.googleId)return res.redirect(settings.client+'/login?google=disabled')
+    const state=nonce()
+    res.cookie(googleCookie,state,{...options,maxAge:300000})
+    res.redirect('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({state,client_id:settings.googleId,
+      redirect_uri:settings.origin+'/api/auth/google/callback',response_type:'code',scope:'openid email profile'}))
+  })
+  api.get('/auth/google/callback',throttle(15),async(req,res)=>{
+    const state=cookieValue(req.headers.cookie,googleCookie)
+    res.clearCookie(googleCookie,options)
+    if(!settings.googleId||!state||state!==req.query.state||req.query.error||typeof req.query.code!=='string'||!req.query.code)
+      return res.redirect(settings.client+'/login?google=cancelled')
+    try{
+      const raw=await googleLogin(store,settings,req.query.code)
+      res.cookie(cookie,raw,{...options,maxAge:settings.sessionMs})
+      res.redirect(settings.client+'/account')
+    }catch{res.redirect(settings.client+'/login?google=failed')}
+  })
+  const publicRead=throttle(180)
+  api.get('/specialists',publicRead,async(req,res)=>{
+    ok(res,await directory(store,filters.parse(req.query)))
+  })
+  api.get('/specialists/:id',publicRead,async(req,res)=>{
+    z.strictObject({}).parse(req.query)
+    const result=await directory(store,filters.parse({}),id.parse(req.params.id))
+    const data=found(result.items[0]??null)
+    const {offers,profile}=await inventory(store,{_id:id.parse(req.params.id)})
+    ok(res,{...data,professionalName:profile.professionalName,feeCents:profile.listing?.feeCents,offers:offers.map(({at,slotId,terms,venue})=>({at,slotId,terms,venue}))})
+  })
+  const reads=throttle(120)
+  const writes=throttle(60)
+  api.get('/appointments',auth,requireRole('PATIENT','DOCTOR'),reads,async(req,res)=>{
+    ok(res,await list(store,req.account!,pageQuery.parse(req.query)))
+  })
+  api.use((req,res,next)=>{
+    z.strictObject({}).parse(req.query)
+    if(!['GET','HEAD'].includes(req.method)){
+      if(!settings.origins.has(req.headers.origin||'')||req.get('X-CareSync')!=='1')throw forbidden()
+      if(!req.is('application/json'))throw new Problem(415,'JSON required')
+    }
+    next()
+  })
+  api.get('/clinics',publicRead,async(_req,res)=>{
+    const clinics=await store.clinics.find({status:'active'},
+      {projection:{_id:0,name:1,city:1,address:1,description:1}}).sort({name:1}).limit(100).toArray()
+    ok(res,clinics)
+  })
+  api.post('/contact',throttle(5),async(req,res)=>{
+    const message=z.string().trim().min(10).max(1500)
+    const data=z.strictObject({name,email,subject:name,message}).parse(req.body)
+    await store.inquiries.insertOne({...data,createdAt:new Date()})
+    ok(res.status(201))
+  })
+  api.get('/admin/inquiries',auth,admin,reads,async(_req,res)=>{
+    ok(res,await store.inquiries.find({},{projection:{_id:0}}).sort({createdAt:-1}).limit(50).toArray())
+  })
+  api.post('/auth/register',throttle(12),async(req,res)=>{
+    ok(res.status(201),await register(store,req.body))
+  })
+  api.post('/auth/login',throttle(10),async(req,res)=>{
+    const {raw,profile}=await login(store,req.body,settings.sessionMs,settings.jwtKey)
+    res.cookie(cookie,raw,{...options,maxAge:settings.sessionMs})
+    ok(res,profile)
+  })
+  api.post('/auth/forgot-password',throttle(5),async(req,res)=>{
+    await requestReset(store,req.body,settings,send)
+    ok(res.status(202))
+  })
+  api.post('/auth/reset-password',throttle(10),async(req,res)=>{
+    await reset(store,req.body)
+    ok(res)
+  })
+  api.post('/auth/logout',async(req,res)=>{
+    z.strictObject({}).parse(req.body)
+    await store.sessions.deleteOne({_id:digest(cookieValue(req.headers.cookie,cookie))})
+    res.clearCookie(cookie,options)
+    ok(res)
+  })
+  api.get('/auth/me',auth,(req,res)=>{ok(res,safe(req.account!))})
+  api.get('/admin/users/:id/credential',auth,admin,reads,async(req,res)=>{
+    const applicant=found(await store.users.findOne({_id:id.parse(req.params.id),role:'DOCTOR'},
+      {projection:{evidence:1}}))
+    ok(res,found(applicant.evidence??null))
+  })
+  api.patch('/auth/avatar',auth,throttle(6),async(req,res)=>{
+    const {avatar}=z.strictObject({avatar:png}).parse(req.body)
+    const avatarUrl=await hostAvatar(avatar,settings.imgbb)
+    found(await store.users.findOneAndUpdate({_id:req.account!._id,version:req.account!.version,accountStatus:'active'},
+      {$set:{avatar,...(avatarUrl?{avatarUrl}:{}),updatedAt:new Date()}},{projection:{_id:1}}))
+    ok(res)
+  })
+  api.get('/auth/profile',auth,reads,(req,res)=>{
+    const {fullName,phone,bio}=req.account!
+    ok(res,{fullName,avatar:req.account!.avatar,avatarUrl:req.account!.avatarUrl,phone:phone??'',bio:bio??''})
+  })
+  api.patch('/auth/me',auth,async(req,res)=>{
+    const data=z.strictObject({fullName:name,...profileFields}).parse(req.body)
+    ok(res,safe(found(await store.users.findOneAndUpdate({_id:req.account!._id,version:req.account!.version},
+      {$set:{...data,updatedAt:new Date()}},{returnDocument:'after',projection:{bookingRevision:0}}))))
+  })
+  api.patch('/doctors/:id',auth,requireRole('DOCTOR','ADMIN'),doctorOwner,async(req,res)=>{
+    const data=doctor.pick({biography:true,specialization:true}).parse(req.body)
+    const updated=found(await store.doctors.findOneAndUpdate({userId:id.parse(req.params.id)},
+      {$set:{...data,published:false,updatedAt:new Date()}},{returnDocument:'after'}))
+    ok(res,doctor.omit({listing:true,published:true}).strip().parse(updated))
+  })
+  api.patch('/clinics/:id',auth,requireRole('CLINIC_OPERATOR','ADMIN'),clinicAccess(store),async(req,res)=>{
+    const data=clinic.pick({description:true}).parse(req.body)
+    ok(res,found(await store.clinics.findOneAndUpdate({_id:id.parse(req.params.id),status:'active'},
+      {$set:{...data,updatedAt:new Date()}},{returnDocument:'after',projection:{bookingRevision:0}})))
+  })
+  api.get('/analytics/operator',auth,requireRole('DOCTOR','CLINIC_OPERATOR'),reads,async(req,res)=>{
+    ok(res,await operatorSummary(store,req.account!))
+  })
+  api.get('/admin/overview',auth,admin,reads,async(_req,res)=>{
+    ok(res,{...await adminSummary(store),income:await revenue(store,{})})
+  })
+  api.get('/admin/applications',auth,admin,async(req,res)=>{
+    const pending=await store.users.find({accountStatus:'pending'}).sort({createdAt:1}).limit(100).toArray()
+    ok(res,pending.map(safe))
+  })
+  api.patch('/admin/users/:id/status',auth,admin,async(req,res)=>{
+    ok(res,await review(store,req.account!._id,id.parse(req.params.id),req.body))
+  })
+  api.get('/admin/management',auth,admin,reads,async(_req,res)=>{
+    const [clinics,users]=await Promise.all([
+      store.clinics.find({status:'active'},{projection:{_id:1,name:1}}).sort({name:1}).limit(100).toArray(),
+      store.users.find({role:{$ne:'ADMIN'},accountStatus:{$in:['active','suspended']}},
+        {projection:{_id:1,role:1,accountStatus:1,fullName:1,normalizedEmail:1}})
+        .sort({fullName:1,_id:1}).limit(100).toArray()
+    ])
+    ok(res,{clinics,users:users.map(u=>({id:u._id,role:u.role,accountStatus:u.accountStatus,fullName:u.fullName,email:u.normalizedEmail}))})
+  })
+  api.post('/admin/clinics',auth,admin,async(req,res)=>{
+    ok(res.status(201),await createClinic(store,req.body))
+  })
+  api.post('/admin/clinics/:id/operators',auth,admin,async(req,res)=>{
+    await assign(store,id.parse(req.params.id),req.body)
+    ok(res)
+  })
+  const patient=requireRole('PATIENT')
+  api.post('/payments/:id/refresh',auth,patient,throttle(12),async(req,res)=>{
+    ok(res,await reconcile(store,settings,z.string().parse(req.params.id),req.account!._id))
+  })
+  api.post('/payments/:id',auth,patient,throttle(8),async(req,res)=>{
+    const {phone}=z.strictObject({phone:z.string().regex(/^01[0-9]{9}$/)}).parse(req.body)
+    ok(res,await initiate(store,settings,id.parse(req.params.id),req.account!._id,phone))
+  })
+  api.get('/payments',auth,requireRole('ADMIN','PATIENT'),reads,async(req,res)=>{
+    ok(res,await history(store,req.account!.role==='ADMIN'?undefined:req.account!._id))
+  })
+  const doctorOnly=requireRole('DOCTOR')
+  api.post('/assistant',auth,patient,throttle(10),async(req,res)=>{
+    const {message}=z.strictObject({message:z.string().trim().min(3).max(500),consent:z.literal(true)}).parse(req.body)
+    if(!settings.assistant){ok(res,{kind:'offline'});return}
+    const {departments}=await directory(store,filters.parse({}))
+    ok(res,await suggest(settings.assistant,message,departments))
+  })
+  api.get('/consultations',auth,doctorOnly,reads,async(req,res)=>{
+    ok(res,await queue(store,req.account!._id))
+  })
+  api.patch('/consultations/:id',auth,doctorOnly,writes,async(req,res)=>{
+    ok(res,await advance(store,req.account!,id.parse(req.params.id),transition.parse(req.body)))
+  })
+  api.get('/appointments/:id/notes',auth,patient,reads,async(req,res)=>{
+    const visit=found(await store.appointments.findOne({_id:id.parse(req.params.id),patientUserId:req.account!._id,
+      state:'confirmed',stage:'completed'},{projection:{clinical:1,specialist:1,startAt:1}}))
+    ok(res,{...found(visit.clinical??null),specialist:visit.specialist,startAt:visit.startAt})
+  })
+  api.post('/appointments',auth,patient,writes,async(req,res)=>{
+    const result=await book(store,req.account!,intent.parse(req.body),!!settings.merchant,settings.holdMs)
+    ok(res.status(result.created?201:200),result.data)
+  })
+  api.patch('/appointments/:id',auth,patient,writes,async(req,res)=>{
+    z.strictObject({state:z.literal('cancelled')}).parse(req.body)
+    ok(res,await cancel(store,req.account!,id.parse(req.params.id)))
+  })
+  api.get('/availability',auth,doctorOnly,reads,async(req,res)=>{
+    const {venues,offers,enabled,slots}=await inventory(store,{userId:req.account!._id})
+    ok(res,{venues,offers,enabled:!!enabled,unavailable:slots.flatMap(s=>
+      s.reservation&&s.at>new Date()&&!offers.some(o=>o.slotId===s.reservation?.slotId)?
+        [{at:s.at,slotId:s.reservation.slotId}]:[])})
+  })
+  api.post('/availability',auth,doctorOnly,writes,async(req,res)=>{
+    await manage(store,req.account!,slotInput.parse(req.body))
+    ok(res.status(201))
+  })
+  api.patch('/availability/:id',auth,doctorOnly,writes,async(req,res)=>{
+    z.strictObject({action:z.literal('remove')}).parse(req.body)
+    await manage(store,req.account!,{remove:id.parse(req.params.id)})
+    ok(res)
+  })
+  return api
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
