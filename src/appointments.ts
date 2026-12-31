@@ -1,3 +1,4 @@
+import {currency} from './currency.ts'
 import {randomUUID} from 'node:crypto'
 import {z} from 'zod'
 import {id,type User} from './models.ts'
@@ -13,7 +14,7 @@ export const appointment=intent.extend({
   clinical:z.strictObject({notes:z.string(),prescription:z.string(),issuedAt:z.date()}).optional(),
   _id:id,patientUserId:id,doctorUserId:id,clinicId:id,specialist:z.string(),venue,
   startAt:z.date(),endAt:z.date(),durationMinutes:z.literal(30),mode:z.literal('in-person'),
-  feeCents:z.int().min(0).max(99999999),currency:z.literal('USD'),payment:z.enum(['at-clinic','online']),
+  feeCents:z.int().min(0).max(99999999),currency:z.literal(currency),payment:z.enum(['at-clinic','online']),
   state:z.enum(['pending','confirmed','cancelled']),createdAt:z.date(),updatedAt:z.date(),cancelledAt:z.date().optional(),cancelledBy:id.optional()
 }).refine(a=>+a.endAt-+a.startAt===duration&&+a.startAt%duration===0&&
   (a.state!=='cancelled'?!a.cancelledAt&&!a.cancelledBy:!!a.cancelledAt&&(!!a.expiredAt||a.cancelledBy===a.patientUserId)))
@@ -54,7 +55,7 @@ export function book(store:Store,patient:User,input:z.infer<typeof intent>,onlin
     const a=appointment.parse({...input,...(online&&holdMs&&(profile.listing?.feeCents??0)>0?{expiresAt:new Date(Math.min(+offer.at,+now+holdMs))}:{}),_id:randomUUID(),patientUserId,doctorUserId:profile.userId,
       clinicId:offer.clinicId,specialist:profile.professionalName,venue:offer.venue,
       startAt:offer.at,endAt:new Date(+offer.at+duration),durationMinutes:30,mode:'in-person',
-      feeCents:profile.listing?.feeCents,currency:'USD',payment:online?'online':'at-clinic',state:online&&(profile.listing?.feeCents??0)>0?'pending':'confirmed',createdAt:now,updatedAt:now})
+      feeCents:profile.listing?.feeCents,currency:currency,payment:online?'online':'at-clinic',state:online&&(profile.listing?.feeCents??0)>0?'pending':'confirmed',createdAt:now,updatedAt:now})
     await store.appointments.insertOne(a,{session})
     await store.events.insertMany(a.state==='pending'?[event(a,'booked')]:[event(a,'booked'),event(a,'confirmed')],{session})
     return {created:true,data:receipt(a)}

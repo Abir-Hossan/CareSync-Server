@@ -1,3 +1,4 @@
+import {currency} from './currency.ts'
 import {randomBytes,randomUUID} from 'node:crypto'
 import {Router,urlencoded} from 'express'
 import type {Settings} from './config.ts'
@@ -9,7 +10,7 @@ export function outcome(data:Record<string,unknown>,id:string,cents:number){
   if(data.status==='FAILED')return 'failed'
   if(data.status==='CANCELLED')return 'cancelled'
   if(!['VALID','VALIDATED'].includes(String(data.status))||String(data.risk_level)!=='0'||
-    data.currency_type!=='USD'||!/^\d+(\.\d{1,2})?$/.test(String(data.currency_amount))||
+    data.currency_type!==currency||!/^\d+(\.\d{1,2})?$/.test(String(data.currency_amount))||
     Number(data.currency_amount)!==cents/100)return 'pending'
   return 'paid'
 }
@@ -110,7 +111,7 @@ export async function initiate(store:Store,s:Settings,ref:string,userId:string,p
   }
   const callback=s.origin+'/api/payments/callback/'
   const data=await gateway('/gwprocess/v4/api.php',new URLSearchParams({store_id:s.merchant,store_passwd:s.merchantKey,
-    tran_id:id,value_a:ref,total_amount:(a.feeCents/100).toFixed(2),currency:'USD',success_url:callback+'success',fail_url:callback+'fail',
+    tran_id:id,value_a:ref,total_amount:(a.feeCents/100).toFixed(2),currency:currency,success_url:callback+'success',fail_url:callback+'fail',
     cancel_url:callback+'cancel',shipping_method:'NO',product_name:'Booking',product_category:'Service',product_profile:'non-physical-goods',
     cus_name:'Sandbox Customer',cus_email:'sandbox@example.org',cus_add1:'Test address',cus_city:'Dhaka',cus_country:'Bangladesh',cus_phone:phone})).catch(()=>null)
   if(!data)throw new Problem(502,'Checkout status unknown. Check payment history.')
