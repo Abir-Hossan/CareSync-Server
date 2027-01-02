@@ -205,7 +205,7 @@ export function routes(store:Store,settings:Settings,send?:Delivery,assistantSen
       if(status==='suspended')await lockClinic(store,session,key)
       else{
         const locked=await store.clinics.updateOne({_id:key,status:'suspended'},{$inc:{bookingRevision:1}},{session})
-        if(!locked.matchedCount)conflict('Clinic status changed. Refresh and retry.')
+        if(!locked.matchedCount)throw new Problem(409,'Clinic status changed. Refresh and retry.')
       }
       if(status==='suspended'){
         const now=new Date()
