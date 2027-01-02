@@ -186,7 +186,7 @@ test('enabled staging AI routes a consented patient to a published department',a
   }]})
   const patient={email:'assistant-patient@example.test',fullName:'Synthetic Assistant Patient',password:randomUUID()+'Aa'}
   await register(store,patient)
-  const session=await login(store,patient,settings.sessionMs,settings.jwtKey)
+  const session=await login(store,{email:patient.email,password:patient.password},settings.sessionMs,settings.jwtKey)
   let calls=0
   const send=async(_url,_options)=>{calls++;return Response.json({choices:[{message:{content:'0'}}]})}
   const {call}=await launch(t,settings,store,send)
