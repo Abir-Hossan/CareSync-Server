@@ -34,14 +34,15 @@ test('MongoDB startup, unique indexes, relationships, atomic recovery and expiry
   assert.equal(results.find(r=>r.status==='rejected').reason.status,409)
   assert.ok((await store.sessions.indexes()).some(i=>i.expireAfterSeconds===0))
   const operator=await register(store,{...input,email:'operator@example.org',role:'CLINIC_OPERATOR'})
-  const place=await createClinic(store,{name:'Test Clinic',description:''})
+  const place=await createClinic(store,{name:'Test Clinic',description:'Synthetic',city:'Test City',address:'Test Street',timeZone:'UTC'})
   await assert.rejects(assign(store,place._id,{userId:operator.id}))
   await review(store,randomUUID(),operator.id,{accountStatus:'active'})
   await assign(store,place._id,{userId:operator.id})
   await assign(store,place._id,{userId:operator.id})
   assert.equal(await store.operators.countDocuments(),1)
   const doctor=await register(store,{...input,...evidence,email:'doctor@example.org',role:'DOCTOR'})
-  await review(store,randomUUID(),doctor.id,{accountStatus:'active'})
+  const applicant=await store.users.findOne({_id:doctor.id})
+  await review(store,randomUUID(),doctor.id,{accountStatus:'active',confirmed:true,evidenceAt:applicant.evidence.submittedAt.toISOString()})
   assert.equal(await store.doctors.countDocuments({userId:doctor.id}),1)
   const {email}=input
   const {raw}=await login(store,{email,password},60000)
@@ -75,6 +76,7 @@ test('MongoDB startup, unique indexes, relationships, atomic recovery and expiry
   }
   t.diagnostic('MongoDB physically removed the expired session')
   const expected={
+    publicationHistory:[[{profileId:1,at:-1}]],
     users:[[{normalizedEmail:1},{unique:true}],[{accountStatus:1}],[{role:1,accountStatus:1}],
       [{resetHash:1},{unique:true,sparse:true}],[{resetExpires:1}],
       [{bootstrapAdmin:1},{unique:true,partialFilterExpression:{bootstrapAdmin:true}}]],

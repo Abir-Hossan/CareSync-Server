@@ -4,7 +4,7 @@ import {MongoClient} from 'mongodb'
 import {initialize} from '../src/database.ts'
 
 const name='caresync_test'
-const tables=['users','doctorProfiles','clinics','clinicOperators','sessions','supportInquiries','appointments','appointmentEvents']
+const tables=['publicationHistory','users','doctorProfiles','clinics','clinicOperators','sessions','supportInquiries','appointments','appointmentEvents']
 
 export function testTarget(env){
   const uri=env.TEST_MONGODB_URI
