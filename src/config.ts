@@ -82,7 +82,7 @@ export function config(env: NodeJS.ProcessEnv) {
   if(!!merchant!==!!merchantKey)throw Error('Incomplete SSLCommerz credentials')
   if(merchant){
     if(staging&&sslMode!=='sandbox')throw Error('Staging payments require SSLCommerz sandbox mode')
-    if(production&&sslMode!=='live')throw Error('Production payments require explicit live gateway mode')
+    if(production&&!staging&&sslMode!=='live')throw Error('Production payments require explicit live gateway mode')
     if(!production&&!staging&&!['sandbox','live'].includes(sslMode))throw Error('Invalid SSL gateway mode')
   }else if(sslMode)throw Error('SSL gateway mode requires merchant credentials')
   const sslBase=sslMode==='live'?'https://securepay.sslcommerz.com':'https://sandbox.sslcommerz.com'
