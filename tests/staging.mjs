@@ -161,8 +161,8 @@ test('doctor publication administration endpoints require an authenticated admin
   const patient={email:'publication-patient@example.test',fullName:'Synthetic Publication Patient',password:randomUUID()+'Aa'}
   await register(store,admin,true)
   await register(store,patient)
-  const adminSession=await login(store,admin,settings.sessionMs,settings.jwtKey)
-  const patientSession=await login(store,patient,settings.sessionMs,settings.jwtKey)
+  const adminSession=await login(store,{email:admin.email,password:admin.password},settings.sessionMs,settings.jwtKey)
+  const patientSession=await login(store,{email:patient.email,password:patient.password},settings.sessionMs,settings.jwtKey)
   const {call}=await launch(t,settings,store)
   const adminCookie='__Host-caresync='+adminSession.raw
   const patientCookie='__Host-caresync='+patientSession.raw
