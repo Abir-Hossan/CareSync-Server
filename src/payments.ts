@@ -1,6 +1,7 @@
 import {currency} from './currency.ts'
 import {randomBytes,randomUUID} from 'node:crypto'
 import {Router,urlencoded} from 'express'
+import {z} from 'zod'
 import type {Settings} from './config.ts'
 import type {Store} from './database.ts'
 import {Problem} from './auth.ts'
