@@ -78,6 +78,14 @@ export function config(env: NodeJS.ProcessEnv) {
   if(staging&&origin!==stagingClient)throw Error('Unapproved staging API origin')
   const googleId=env.GOOGLE_CLIENT_ID?.trim()||'',googleSecret=env.GOOGLE_CLIENT_SECRET?.trim()||''
   const merchant=env.SSL_STORE_ID?.trim()||'',merchantKey=env.SSL_STORE_PASSWORD?.trim()||''
+  const sslMode=env.SSL_GATEWAY_MODE?.trim()||''
+  if(!!merchant!==!!merchantKey)throw Error('Incomplete SSLCommerz credentials')
+  if(merchant){
+    if(staging&&sslMode!=='sandbox')throw Error('Staging payments require SSLCommerz sandbox mode')
+    if(production&&sslMode!=='live')throw Error('Production payments require explicit live gateway mode')
+    if(!production&&!staging&&!['sandbox','live'].includes(sslMode))throw Error('Invalid SSL gateway mode')
+  }else if(sslMode)throw Error('SSL gateway mode requires merchant credentials')
+  const sslBase=sslMode==='live'?'https://securepay.sslcommerz.com':'https://sandbox.sslcommerz.com'
   const stageGoogle=env.CARESYNC_STAGING_GOOGLE_ENABLED
   const stagePayments=env.CARESYNC_STAGING_PAYMENTS_ENABLED
   const stageAssistant=env.CARESYNC_STAGING_ASSISTANT_ENABLED
@@ -97,7 +105,7 @@ export function config(env: NodeJS.ProcessEnv) {
     if(url.origin!==origin||(url.protocol!=='https:'&&(production||merchant||!['localhost','127.0.0.1'].includes(url.hostname))))throw Error('Invalid API origin')
   }
   return {holdMs:600000,origin,googleId,googleSecret,merchant,merchantKey,imgbb:env.IMGBB_KEY?.trim()||'',jwtKey,assistant:providerConfig(env),origins,level,port:number('PORT',65535),limit:number('BODY_LIMIT_BYTES',10485760),
-    production,staging,recoveryDisabled,proxyIps,proxySecret,uri,database,webhook,key,client:required('CLIENT_URL'),
+    production,staging,recoveryDisabled,proxyIps,proxySecret,uri,database,webhook,key,sslBase,client:required('CLIENT_URL'),
     sessionMs:number('SESSION_TTL_SECONDS',86400)*1000,resetMs:number('PASSWORD_RESET_TTL',3600)*1000}
 }
 export type Settings = ReturnType<typeof config>
