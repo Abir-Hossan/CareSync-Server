@@ -176,6 +176,29 @@ test('doctor publication administration endpoints require an authenticated admin
   assert.equal(deniedWrite.status,403)
 })
 
+test('enabled staging AI routes a consented patient to a published department',async t=>{
+  const settings=config(stagingEnv({CARESYNC_STAGING_ASSISTANT_ENABLED:'true',
+    ASSISTANT_ENDPOINT:'https://assistant.example.test/v1/chat/completions',
+    ASSISTANT_KEY:'synthetic-assistant-key',ASSISTANT_MODEL:'synthetic-model'}))
+  const store=memory()
+  store.doctors.aggregate=()=>({toArray:async()=>[{
+    items:[],total:[],publishedTotal:[{count:1}],departments:[{_id:'Cardiology'}]
+  }]})
+  const patient={email:'assistant-patient@example.test',fullName:'Synthetic Assistant Patient',password:randomUUID()+'Aa'}
+  await register(store,patient)
+  const session=await login(store,patient,settings.sessionMs,settings.jwtKey)
+  let calls=0
+  const send=async(_url,_options)=>{calls++;return Response.json({choices:[{message:{content:'0'}}]})}
+  const {call}=await launch(t,settings,store,send)
+  const cookie='__Host-caresync='+session.raw
+  const denied=await call('/assistant',{message:'I have a question about my heart',consent:false},cookie)
+  assert.equal(denied.status,400)
+  const accepted=await call('/assistant',{message:'I have a question about my heart',consent:true},cookie)
+  assert.equal(accepted.status,200)
+  assert.deepEqual((await accepted.json()).data,{kind:'directory',department:'Cardiology'})
+  assert.equal(calls,1)
+})
+
 test('liveness independent of readiness; bounded sanitized failure and recovery',async t=>{
   let probes=0,state='ok'
   const {call}=await launch(t,config(stagingEnv()),memory(),undefined,async()=>{
