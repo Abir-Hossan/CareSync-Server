@@ -4,7 +4,6 @@ import {Router,urlencoded} from 'express'
 import type {Settings} from './config.ts'
 import type {Store} from './database.ts'
 import {Problem} from './auth.ts'
-const base='https://sandbox.sslcommerz.com'
 export function outcome(data:Record<string,unknown>,id:string,cents:number){
   if(data.tran_id!==id)return 'pending'
   if(data.status==='FAILED')return 'failed'
@@ -14,7 +13,7 @@ export function outcome(data:Record<string,unknown>,id:string,cents:number){
     Number(data.currency_amount)!==cents/100)return 'pending'
   return 'paid'
 }
-async function gateway(url:string,body?:URLSearchParams){
+async function gateway(base:string,url:string,body?:URLSearchParams){
   try{
     const r=await fetch(base+url,{method:body?'POST':'GET',body,redirect:'error',signal:AbortSignal.timeout(12000)})
     if(r.ok)return await r.json()
@@ -41,7 +40,7 @@ export async function reconcile(store:Store,s:Settings,id:string,owner?:string){
   const sessionKey=a.charge.session
   const query=new URLSearchParams({store_id:s.merchant,store_passwd:s.merchantKey,
     ...(sessionKey?{sessionkey:sessionKey}:{tran_id:id}),format:'json'})
-  const response=await gateway('/validator/api/merchantTransIDvalidationAPI.php?'+query)
+  const response=await gateway(s.sslBase,'/validator/api/merchantTransIDvalidationAPI.php?'+query)
   let data=response
   if(!sessionKey){
     if(!Array.isArray(response?.element))return 'pending'
@@ -90,6 +89,11 @@ export async function reconcile(store:Store,s:Settings,id:string,owner?:string){
 }
 export function payments(store:Store,s:Settings){
   const router=Router()
+  router.post('/ipn',urlencoded({extended:false,limit:'16kb'}),async(req,res)=>{
+    const transaction=z.string().regex(/^cs[a-f0-9]{24}$/).parse(req.body?.tran_id)
+    await reconcile(store,s,transaction)
+    res.status(200).json({success:true})
+  })
   router.post('/callback/:result',urlencoded({extended:false,limit:'16kb'}),async(req,res)=>{
     if(!['success','cancel','fail'].includes(req.params.result))throw new Problem(400,'Unknown result')
     await reconcile(store,s,req.body?.tran_id)
@@ -110,13 +114,13 @@ export async function initiate(store:Store,s:Settings,ref:string,userId:string,p
     throw new Problem(409,'Payment unavailable')
   }
   const callback=s.origin+'/api/payments/callback/'
-  const data=await gateway('/gwprocess/v4/api.php',new URLSearchParams({store_id:s.merchant,store_passwd:s.merchantKey,
+  const data=await gateway(s.sslBase,'/gwprocess/v4/api.php',new URLSearchParams({store_id:s.merchant,store_passwd:s.merchantKey,
     tran_id:id,value_a:ref,total_amount:(a.feeCents/100).toFixed(2),currency:currency,success_url:callback+'success',fail_url:callback+'fail',
     cancel_url:callback+'cancel',shipping_method:'NO',product_name:'Booking',product_category:'Service',product_profile:'non-physical-goods',
     cus_name:'Sandbox Customer',cus_email:'sandbox@example.org',cus_add1:'Test address',cus_city:'Dhaka',cus_country:'Bangladesh',cus_phone:phone})).catch(()=>null)
   if(!data)throw new Problem(502,'Checkout status unknown. Check payment history.')
   const url=typeof data?.GatewayPageURL==='string'?URL.parse(data.GatewayPageURL):null
-  if(data?.status!=='SUCCESS'||url?.origin!==base||!data.sessionkey||typeof data.sessionkey!=='string'){
+  if(data?.status!=='SUCCESS'||url?.origin!==s.sslBase||!data.sessionkey||typeof data.sessionkey!=='string'){
     if(data.status==='FAILED')await store.appointments.updateOne({'charge.id':id,'charge.status':'pending'},{$set:{'charge.status':'failed'}})
     throw new Problem(502,'Sandbox declined checkout')
   }
