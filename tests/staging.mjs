@@ -4,6 +4,7 @@ import {once} from 'node:events'
 import {request} from 'node:http'
 import {randomUUID,randomBytes,createHash,createHmac} from 'node:crypto'
 import {config} from '../src/config.ts'
+import {register,login} from '../src/auth.ts'
 import {createApp} from '../src/app.ts'
 import {bindHost} from '../src/listener.ts'
 import {initializeConnected,connect} from '../src/database.ts'
@@ -151,6 +152,27 @@ test('staging auth CORS, production cookie attributes, session persistence, logo
   assert.equal(logout.status,200);assert.match(logout.headers.get('set-cookie'),/Expires=Thu, 01 Jan 1970/)
   assert.equal((await call('/auth/me',undefined,cookie)).status,401)
   assert.equal(store.sessions.rows.length,0)
+})
+
+test('doctor publication administration endpoints require an authenticated admin',async t=>{
+  const settings=config(stagingEnv()),store=memory()
+  const admin={email:'publication-admin@example.test',fullName:'Synthetic Publication Admin',password:randomUUID()+'Aa'}
+  const patient={email:'publication-patient@example.test',fullName:'Synthetic Publication Patient',password:randomUUID()+'Aa'}
+  await register(store,admin,true)
+  await register(store,patient)
+  const adminSession=await login(store,admin,settings.sessionMs,settings.jwtKey)
+  const patientSession=await login(store,patient,settings.sessionMs,settings.jwtKey)
+  const {call}=await launch(t,settings,store)
+  const adminCookie='__Host-caresync='+adminSession.raw
+  const patientCookie='__Host-caresync='+patientSession.raw
+  const denied=await call('/admin/publication-candidates',undefined,patientCookie)
+  assert.equal(denied.status,403)
+  const allowed=await call('/admin/publication-candidates',undefined,adminCookie)
+  assert.equal(allowed.status,200)
+  assert.deepEqual((await allowed.json()).data,[])
+  const deniedWrite=await call('/admin/publication',{profileId:randomUUID(),expectedUpdatedAt:new Date().toISOString(),
+    department:'Cardiology',feeCents:1000,clinicIds:[randomUUID()],reviewed:true},patientCookie)
+  assert.equal(deniedWrite.status,403)
 })
 
 test('liveness independent of readiness; bounded sanitized failure and recovery',async t=>{
