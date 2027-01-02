@@ -49,7 +49,7 @@ test('staging providers require explicit per-provider enablement and valid crede
   assert.equal(google.googleId,'synthetic-client-id')
   assert.equal(google.origin,stagingClient)
   const payments=config(stagingEnv({CARESYNC_STAGING_PAYMENTS_ENABLED:'true',
-    SSL_STORE_ID:'synthetic-store',SSL_STORE_PASSWORD:'synthetic-store-password'}))
+    SSL_STORE_ID:'synthetic-store',SSL_STORE_PASSWORD:'synthetic-store-password',SSL_GATEWAY_MODE:'sandbox'}))
   assert.equal(payments.merchant,'synthetic-store')
   const assistant=config(stagingEnv({CARESYNC_STAGING_ASSISTANT_ENABLED:'true',
     ASSISTANT_ENDPOINT:'https://assistant.example.test/v1/chat/completions',
@@ -60,6 +60,7 @@ test('staging providers require explicit per-provider enablement and valid crede
     {CARESYNC_STAGING_GOOGLE_ENABLED:'true'},
     {SSL_STORE_ID:'synthetic-store'},
     {CARESYNC_STAGING_PAYMENTS_ENABLED:'true'},
+    {CARESYNC_STAGING_PAYMENTS_ENABLED:'true',SSL_STORE_ID:'synthetic-store',SSL_STORE_PASSWORD:'synthetic-store-password',SSL_GATEWAY_MODE:'live'},
     {ASSISTANT_ENDPOINT:'https://assistant.example.test/v1/chat/completions'},
     {CARESYNC_STAGING_ASSISTANT_ENABLED:'true'},
     {CARESYNC_STAGING_GOOGLE_ENABLED:'false',GOOGLE_CLIENT_ID:'synthetic-client-id',GOOGLE_CLIENT_SECRET:'synthetic-client-secret'},
