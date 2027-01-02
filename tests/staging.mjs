@@ -41,6 +41,34 @@ test('staging fails closed on database, URI identity, deployment mode, origin an
   await assert.rejects(connect({...config(env),database:'caresync'}),/Unapproved staging database target/)
 })
 
+test('staging providers require explicit per-provider enablement and valid credentials',()=>{
+  const base=stagingEnv()
+  const google=config(stagingEnv({CARESYNC_STAGING_GOOGLE_ENABLED:'true',
+    GOOGLE_CLIENT_ID:'synthetic-client-id',GOOGLE_CLIENT_SECRET:'synthetic-client-secret'}))
+  assert.equal(google.googleId,'synthetic-client-id')
+  assert.equal(google.origin,stagingClient)
+  const payments=config(stagingEnv({CARESYNC_STAGING_PAYMENTS_ENABLED:'true',
+    SSL_STORE_ID:'synthetic-store',SSL_STORE_PASSWORD:'synthetic-store-password'}))
+  assert.equal(payments.merchant,'synthetic-store')
+  const assistant=config(stagingEnv({CARESYNC_STAGING_ASSISTANT_ENABLED:'true',
+    ASSISTANT_ENDPOINT:'https://assistant.example.test/v1/chat/completions',
+    ASSISTANT_KEY:'synthetic-assistant-key',ASSISTANT_MODEL:'synthetic-model'}))
+  assert.equal(assistant.assistant?.model,'synthetic-model')
+  for(const overrides of [
+    {GOOGLE_CLIENT_ID:'synthetic-client-id'},
+    {CARESYNC_STAGING_GOOGLE_ENABLED:'true'},
+    {SSL_STORE_ID:'synthetic-store'},
+    {CARESYNC_STAGING_PAYMENTS_ENABLED:'true'},
+    {ASSISTANT_ENDPOINT:'https://assistant.example.test/v1/chat/completions'},
+    {CARESYNC_STAGING_ASSISTANT_ENABLED:'true'},
+    {CARESYNC_STAGING_GOOGLE_ENABLED:'false',GOOGLE_CLIENT_ID:'synthetic-client-id',GOOGLE_CLIENT_SECRET:'synthetic-client-secret'},
+    {CARESYNC_STAGING_PAYMENTS_ENABLED:'false',SSL_STORE_ID:'synthetic-store',SSL_STORE_PASSWORD:'synthetic-store-password'},
+    {CARESYNC_STAGING_ASSISTANT_ENABLED:'maybe'},
+    {CARESYNC_STAGING_GOOGLE_ENABLED:'true',GOOGLE_CLIENT_ID:'synthetic-client-id',GOOGLE_CLIENT_SECRET:'synthetic-client-secret',PUBLIC_API_ORIGIN:'https://other.example'}
+  ])assert.throws(()=>config(stagingEnv(overrides)))
+  assert.throws(()=>config({...base,CARESYNC_STAGING_GOOGLE_ENABLED:'true'}))
+})
+
 test('production cannot disable recovery or use obvious dummy delivery config',()=>{
   const env=stagingEnv({DEPLOYMENT_ENV:'production',PASSWORD_RECOVERY_MODE:'enabled',CLIENT_URL:'https://app.example.org',
     ALLOWED_ORIGINS:'https://app.example.org',PUBLIC_API_ORIGIN:'',CARESYNC_STAGING_ORIGIN:'',
