@@ -71,7 +71,7 @@ Use Node 26.15.1 / npm 12.2.3. Keep NODE_ENV=production, DEPLOYMENT_ENV=staging 
 
 Optional staging providers are disabled by default and require both an explicit flag and a complete credential set:
 - Google OAuth: CARESYNC_STAGING_GOOGLE_ENABLED=true, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Register `https://caresync-staging-client.vercel.app/api/auth/google/callback` as the exact Google redirect URI when that is the approved canonical hostname.
-- SSLCommerz sandbox: CARESYNC_STAGING_PAYMENTS_ENABLED=true, SSL_STORE_ID and SSL_STORE_PASSWORD. Staging always uses the SSLCommerz sandbox host; live settlement is not enabled by this flag. Callback and IPN validation must be verified before real payments.
+- SSLCommerz sandbox: CARESYNC_STAGING_PAYMENTS_ENABLED=true, SSL_STORE_ID, SSL_STORE_PASSWORD and SSL_GATEWAY_MODE=sandbox. Staging rejects live gateway mode and uses only the SSLCommerz sandbox host. The IPN endpoint and browser callbacks both reconcile against the provider validation API. Live settlement requires a separate production deployment with SSL_GATEWAY_MODE=live and an approved merchant account; do not use live credentials in staging.
 - AI department suggestions: CARESYNC_STAGING_ASSISTANT_ENABLED=true, ASSISTANT_ENDPOINT, ASSISTANT_KEY and ASSISTANT_MODEL. The endpoint must be HTTPS and OpenAI-compatible. The feature remains unavailable until the public directory has at least one published department.
 
 A flag without its complete credentials, credentials without the corresponding flag, or any staging provider flag outside staging fails configuration validation. Do not enable IMGBB in staging. Never commit provider credentials to Git.
