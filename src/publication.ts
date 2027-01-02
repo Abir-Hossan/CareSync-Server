@@ -5,19 +5,30 @@ import {Problem} from './auth.ts'
 import type {Store} from './database.ts'
 
 // Trusted data steward only; no public or self-service write endpoint.
-export async function inspectPublication(store:Store,input:unknown){
-  const {email:address}=z.strictObject({email}).parse(input)
-  const account=await store.users.findOne({normalizedEmail:address,role:'DOCTOR',accountStatus:'active'})
+async function inspectDoctor(store:Store,userId:string){
+  const account=await store.users.findOne({_id:userId,role:'DOCTOR',accountStatus:'active'})
   if(!account)throw new Problem(404,'Active doctor not found')
   const profile=await store.doctors.findOne({userId:account._id,verificationStatus:'verified'})
   if(!profile)throw new Problem(404,'Verified profile not found')
   const clinics=await store.clinics.find({status:'active'}).sort({name:1}).limit(100).toArray()
-  return {profileId:profile._id,professionalName:profile.professionalName,biography:profile.biography,
+  return {doctorUserId:account._id,doctorName:account.fullName,doctorEmail:account.normalizedEmail,
+    profileId:profile._id,professionalName:profile.professionalName,biography:profile.biography,
     specialization:profile.specialization,updatedAt:profile.updatedAt,published:profile.published??false,
     listing:profile.listing,clinics:clinics.flatMap(c=>{
       const parsed=venue.safeParse(c)
       return parsed.success?[{id:c._id,...parsed.data,city:c.city}]:[]
     })}
+}
+
+export async function inspectDoctorPublication(store:Store,userId:string){
+  return inspectDoctor(store,id.parse(userId))
+}
+
+export async function inspectPublication(store:Store,input:unknown){
+  const {email:address}=z.strictObject({email}).parse(input)
+  const account=await store.users.findOne({normalizedEmail:address,role:'DOCTOR',accountStatus:'active'})
+  if(!account)throw new Problem(404,'Active doctor not found')
+  return inspectDoctor(store,account._id)
 }
 
 export async function publishReviewed(store:Store,input:unknown){
