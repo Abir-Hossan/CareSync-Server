@@ -32,7 +32,7 @@ import {onboarding} from '../src/onboarding.ts'
 
 test('publication requires reviewed, current credentials, valid clinics and free inventory',async()=>{
   const actor=randomUUID(),clinicId=randomUUID(),now=new Date(),session={}
-  const account={_id:randomUUID(),role:'DOCTOR',accountStatus:'active',version:1,evidence:{submittedAt:now},
+  const account={_id:randomUUID(),role:'DOCTOR',accountStatus:'active',version:1,evidence:{document:'synthetic-fixture',submittedAt:now},
     decisions:[{actor,at:now,decision:'active',version:0,evidenceAt:now}]}
   const profile={_id:randomUUID(),userId:account._id,professionalName:'Synthetic Doctor',verificationStatus:'verified',
     biography:'Test only',specialization:'Cardiology',listing:{conditions:[],qualifications:['Test'],years:2},createdAt:now,updatedAt:now}
