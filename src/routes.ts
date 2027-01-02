@@ -1,5 +1,5 @@
 import {initiate,history,reconcile} from './payments.ts'
-import {googleLogin,hostAvatar,nonce} from './providers.ts'
+import {googleLink,googleLogin,hostAvatar,nonce} from './providers.ts'
 import {png} from './image.ts'
 import {suggest} from './assistant.ts'
 import {advance,queue,transition} from './consultations.ts'
@@ -13,7 +13,7 @@ import {rateLimit} from 'express-rate-limit'
 import {z} from 'zod'
 import type {Store} from './database.ts'
 import type {Settings} from './config.ts'
-import {delivery,digest,login,Problem,register,requestReset,reset,type Delivery} from './auth.ts'
+import {delivery,digest,identify,login,Problem,register,requestReset,reset,type Delivery} from './auth.ts'
 import {clinicAccess,cookieValue,doctorOwner,forbidden,requireAuth,requireRole} from './access.ts'
 import {clinic,doctor,email,id,name,profileFields,safe} from './models.ts'
 import {assign,createClinic,found,review} from './provision.ts'
@@ -45,18 +45,39 @@ export function routes(store:Store,settings:Settings,send?:Delivery,assistantSen
     next()
   })
   const googleCookie=cookie+'-google'
+  const googleLinkCookie=cookie+'-google-link'
+  const googleUrl=(state:string)=>'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({
+    state,client_id:settings.googleId!,redirect_uri:settings.origin+'/api/auth/google/callback',
+    response_type:'code',scope:'openid email profile'})
   api.get('/auth/google',throttle(15),(_req,res)=>{
     if(!settings.googleId)return res.redirect(settings.client+'/login?google=disabled')
     const state=nonce()
     res.cookie(googleCookie,state,{...options,maxAge:300000})
-    res.redirect('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({state,client_id:settings.googleId,
-      redirect_uri:settings.origin+'/api/auth/google/callback',response_type:'code',scope:'openid email profile'}))
+    res.redirect(googleUrl(state))
+  })
+  api.get('/auth/google/link',auth,throttle(15),(_req,res)=>{
+    if(!settings.googleId)return res.redirect(settings.client+'/account?google=disabled')
+    const state=nonce()
+    res.cookie(googleLinkCookie,state,{...options,maxAge:300000})
+    res.redirect(googleUrl(state))
   })
   api.get('/auth/google/callback',throttle(15),async(req,res)=>{
+    const linkState=cookieValue(req.headers.cookie,googleLinkCookie)
     const state=cookieValue(req.headers.cookie,googleCookie)
     res.clearCookie(googleCookie,options)
-    if(!settings.googleId||!state||state!==req.query.state||req.query.error||typeof req.query.code!=='string'||!req.query.code)
-      return res.redirect(settings.client+'/login?google=cancelled')
+    res.clearCookie(googleLinkCookie,options)
+    if(!settings.googleId||req.query.error||typeof req.query.code!=='string'||!req.query.code)
+      return res.redirect(settings.client+(linkState?'/account?google=cancelled':'/login?google=cancelled'))
+    if(linkState){
+      if(linkState!==req.query.state)return res.redirect(settings.client+'/account?google=cancelled')
+      try{
+        const current=await identify(store,cookieValue(req.headers.cookie,cookie),settings.jwtKey)
+        if(!current)return res.redirect(settings.client+'/login?google=link-required')
+        await googleLink(store,settings,req.query.code,current._id)
+        return res.redirect(settings.client+'/account?google=linked')
+      }catch{return res.redirect(settings.client+'/account?google=link-failed')}
+    }
+    if(!state||state!==req.query.state)return res.redirect(settings.client+'/login?google=cancelled')
     try{
       const raw=await googleLogin(store,settings,req.query.code)
       res.cookie(cookie,raw,{...options,maxAge:settings.sessionMs})
