@@ -20,6 +20,7 @@ export const profileFields={
 export const user=z.strictObject({...profileFields,
   avatar:z.string().optional(),avatarUrl:z.string().optional(),googleSubject:z.string().optional(),
   evidence:z.strictObject({licenseNumber:name,document:z.string(),submittedAt:z.date()}).optional(),
+  decisions:z.array(z.strictObject({actor:id,at:z.date(),decision:status,evidenceAt:z.date().optional(),version:z.int()})).optional(),
   reviewedBy:id.optional(),reviewedAt:z.date().optional(),bookingRevision:z.int().optional(),_id:id,normalizedEmail:email,fullName:name,role,accountStatus:status,
   dateOfBirth:z.iso.date().optional(),emailVerified:z.boolean(),passwordHash:z.string().min(64),
   bootstrapAdmin:z.literal(true).optional(),version:z.number().int().nonnegative(),lastLoginAt:z.date().optional(),

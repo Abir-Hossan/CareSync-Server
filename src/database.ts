@@ -8,6 +8,7 @@ import {assertStagingTarget,assertStagingIdentity,assertTransactionTopology} fro
 export function collections(db:Db){
   return {
     client:db.client,
+    publications:db.collection<{actor:string,profileId:string,at:Date,expected:Date,clinicIds:string[],department:string,feeCents:number}>('publicationHistory'),
     inquiries:db.collection<{name:string,email:string,subject:string,message:string,createdAt:Date}>('supportInquiries'),
     appointments:db.collection<Appointment>('appointments'),
     events:db.collection<AppointmentEvent>('appointmentEvents'),
@@ -24,6 +25,7 @@ export async function initialize(db:Db){
   await db.command({ping:1})
   const store=collections(db)
   await Promise.all([
+    store.publications.createIndex({profileId:1,at:-1}),
     store.inquiries.createIndex({createdAt:1},{expireAfterSeconds:2592000}),
     store.appointments.createIndexes([
       {key:{'charge.id':1},unique:true,sparse:true},
