@@ -191,6 +191,7 @@ test('four roles and anonymous access across all protected endpoints',async t=>{
   assert.equal((await patch('admin/clinics/'+clinic._id+'/status',{status:'suspended'},root)).status,200)
   assert.equal(await store.operators.countDocuments({clinicId:clinic._id}),0)
   assert.equal((await patch('admin/clinics/'+clinic._id+'/status',{status:'active'},root)).status,200)
+  assert.equal((await assign(root)).status,200)
   await store.doctors.updateOne({userId:doctor.id},{$set:{published:true,listing:{feeCents:4500}}})
   assert.equal((await patch('doctors/'+doctor.id,{biography:'Test',published:true},cookies[2])).status,400)
   assert.equal((await patch('doctors/'+doctor.id,{biography:'Test',listing:{}},cookies[2])).status,400)
