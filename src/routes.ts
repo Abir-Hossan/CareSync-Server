@@ -17,6 +17,7 @@ import {delivery,digest,login,Problem,register,requestReset,reset,type Delivery}
 import {clinicAccess,cookieValue,doctorOwner,forbidden,requireAuth,requireRole} from './access.ts'
 import {clinic,doctor,email,id,name,profileFields,safe} from './models.ts'
 import {assign,createClinic,found,review} from './provision.ts'
+import {inspectDoctorPublication,publishReviewed} from './publication.ts'
 
 const ok=(res:Response,data:unknown=null)=>res.json({success:true,data})
 const makeThrottle=(limit:number,staging:boolean):RequestHandler=>{
@@ -188,6 +189,23 @@ export function routes(store:Store,settings:Settings,send?:Delivery){
   api.post('/admin/clinics/:id/operators',auth,admin,async(req,res)=>{
     await assign(store,id.parse(req.params.id),req.body)
     ok(res)
+  })
+  api.get('/admin/publication-candidates',auth,admin,reads,async(_req,res)=>{
+    const profiles=await store.doctors.find({verificationStatus:'verified'}).sort({professionalName:1}).limit(100).toArray()
+    const users=await store.users.find({_id:{$in:profiles.map(p=>p.userId)},role:'DOCTOR',accountStatus:'active'},
+      {projection:{_id:1,fullName:1,normalizedEmail:1}}).toArray()
+    const byId=new Map(users.map(u=>[u._id,u]))
+    ok(res,profiles.flatMap(p=>{
+      const u=byId.get(p.userId)
+      return u?[{userId:u._id,fullName:u.fullName,email:u.normalizedEmail,profileId:p._id,
+        published:!!p.published,department:p.listing?.department??''}]:[]
+    }))
+  })
+  api.get('/admin/publication/:userId',auth,admin,reads,async(req,res)=>{
+    ok(res,await inspectDoctorPublication(store,id.parse(req.params.userId)))
+  })
+  api.post('/admin/publication',auth,admin,writes,async(req,res)=>{
+    ok(res,await publishReviewed(store,req.body))
   })
   const patient=requireRole('PATIENT')
   api.post('/payments/:id/refresh',auth,patient,throttle(12),async(req,res)=>{
