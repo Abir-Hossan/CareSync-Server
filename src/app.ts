@@ -29,7 +29,7 @@ const errors: ErrorRequestHandler = (error: unknown, req, res, next) => {
   res.status(status).json({success:false, message:status === 500 ? 'Internal error' : 'Invalid request'})
 }
 
-export function createApp(settings: Settings,store:Store,send?:Delivery,ready?:()=>Promise<void>) {
+export function createApp(settings: Settings,store:Store,send?:Delivery,ready?:()=>Promise<void>,assistantSend:typeof fetch=fetch) {
   const app = express()
   app.disable('x-powered-by')
   app.set('trust proxy',proxyTrust(settings.proxyIps))
@@ -77,7 +77,7 @@ export function createApp(settings: Settings,store:Store,send?:Delivery,ready?:(
       success:available,message:available?'CareSync API is ready':'Service unavailable'
     })
   })
-  app.use('/api',routes(store,settings,send))
+  app.use('/api',routes(store,settings,send,assistantSend))
   app.use((req,res) => { res.status(404).json({success:false,message:'Not found'}) })
   app.use(errors)
   return app
