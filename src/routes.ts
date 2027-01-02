@@ -4,7 +4,7 @@ import {png} from './image.ts'
 import {suggest} from './assistant.ts'
 import {advance,queue,transition} from './consultations.ts'
 import {adminSummary,operatorSummary,revenue} from './analytics.ts'
-import {inventory,manage,slotInput} from './availability.ts'
+import {atomic,inventory,lockClinic,manage,slotInput} from './availability.ts'
 import {book,cancel,intent,list,pageQuery} from './appointments.ts'
 import {directory,filters} from './directory.ts'
 import {Router,type CookieOptions,type Response,type RequestHandler} from 'express'
@@ -16,6 +16,7 @@ import type {Settings} from './config.ts'
 import {delivery,digest,identify,login,Problem,register,requestReset,reset,type Delivery} from './auth.ts'
 import {clinicAccess,cookieValue,doctorOwner,forbidden,requireAuth,requireRole} from './access.ts'
 import {clinic,doctor,email,id,name,profileFields,safe} from './models.ts'
+import {onboarding,professional} from './onboarding.ts'
 import {assign,createClinic,found,review} from './provision.ts'
 import {inspectDoctorPublication,publishReviewed} from './publication.ts'
 
@@ -196,18 +197,19 @@ export function routes(store:Store,settings:Settings,send?:Delivery,assistantSen
     ok(res,await review(store,req.account!._id,id.parse(req.params.id),req.body))
   })
   api.get('/admin/management',auth,admin,reads,async(_req,res)=>{
-    const [clinics,users]=await Promise.all([
-      store.clinics.find({status:'active'},{projection:{_id:1,name:1}}).sort({name:1}).limit(100).toArray(),
+    const [clinics,users,assignments]=await Promise.all([
+      store.clinics.find({status:'active'},{projection:{_id:1,name:1,address:1,city:1,description:1,status:1,timeZone:1}}).sort({name:1}).limit(100).toArray(),
       store.users.find({role:{$ne:'ADMIN'},accountStatus:{$in:['active','suspended']}},
         {projection:{_id:1,role:1,accountStatus:1,fullName:1,normalizedEmail:1}})
-        .sort({fullName:1,_id:1}).limit(100).toArray()
+        .sort({fullName:1,_id:1}).limit(100).toArray(),
+      store.operators.find({}).limit(2000).toArray()
     ])
-    ok(res,{clinics,users:users.map(u=>({id:u._id,role:u.role,accountStatus:u.accountStatus,fullName:u.fullName,email:u.normalizedEmail}))})
+    ok(res,{clinics,assignments,users:users.map(u=>({id:u._id,role:u.role,accountStatus:u.accountStatus,fullName:u.fullName,email:u.normalizedEmail}))})
   })
   api.post('/admin/clinics',auth,admin,async(req,res)=>{
     ok(res.status(201),await createClinic(store,req.body))
   })
-  api.post('/admin/clinics/:id/operators',auth,admin,async(req,res)=>{
+  api.post('/admin/clinics/:id/operators',auth,admin,writes,async(req,res)=>{
     await assign(store,id.parse(req.params.id),req.body)
     ok(res)
   })
@@ -222,10 +224,37 @@ export function routes(store:Store,settings:Settings,send?:Delivery,assistantSen
     }))
   })
   api.get('/admin/publication/:userId',auth,admin,reads,async(req,res)=>{
-    ok(res,await inspectDoctorPublication(store,id.parse(req.params.userId)))
+    const userId=id.parse(req.params.userId)
+    const user=found(await store.users.findOne({_id:userId,role:'DOCTOR',accountStatus:'active'}))
+    const profile=found(await store.doctors.findOne({userId}))
+    const history=await store.publications.find({profileId:profile._id}).sort({at:-1}).limit(20).toArray()
+    ok(res,{...await onboarding(store,user),profileId:profile._id,updatedAt:profile.updatedAt,
+      clinicIds:profile.listing?.clinicIds??[],department:profile.listing?.department,feeCents:profile.listing?.feeCents,
+      history,decisions:user.decisions??[]})
   })
   api.post('/admin/publication',auth,admin,writes,async(req,res)=>{
-    ok(res,await publishReviewed(store,req.body))
+    ok(res,await atomic(store,req.account!,session=>publishReviewed(store,req.body,{session,actor:req.account!._id})))
+  })
+  api.patch('/admin/clinics/:id/operators',auth,admin,writes,async(req,res)=>{
+    const {userId}=z.strictObject({userId:id}).parse(req.body)
+    const result=await store.operators.deleteOne({clinicId:id.parse(req.params.id),userId})
+    if(!result.deletedCount)throw new Problem(404,'Assignment not found')
+    ok(res)
+  })
+  api.patch('/admin/clinics/:id',auth,admin,writes,async(req,res)=>{
+    const key=id.parse(req.params.id)
+    const data=clinic.pick({name:true,description:true,city:true,address:true,timeZone:true}).required().parse(req.body)
+    if(!data.address||!data.description)throw new Problem(400,'Address required')
+    await atomic(store,req.account!,async session=>{
+      await lockClinic(store,session,key)
+      const now=new Date()
+      const profiles=await store.doctors.find({'listing.clinicIds':key},{session}).toArray()
+      if(profiles.some(p=>p.listing?.slots?.some(s=>s.reservation?.clinicId===key&&s.at>now))||
+        await store.appointments.findOne({clinicId:key,state:{$in:['pending','confirmed']},startAt:{$gt:now}},{session}))
+        throw new Problem(409,'Resolve open slots and future visits before changing this clinic')
+      found(await store.clinics.findOneAndUpdate({_id:key,status:'active'},{$set:{...data,updatedAt:new Date()}},{session}))
+    })
+    ok(res)
   })
   const patient=requireRole('PATIENT')
   api.post('/payments/:id/refresh',auth,patient,throttle(12),async(req,res)=>{
@@ -239,6 +268,20 @@ export function routes(store:Store,settings:Settings,send?:Delivery,assistantSen
     ok(res,await history(store,req.account!.role==='ADMIN'?undefined:req.account!._id))
   })
   const doctorOnly=requireRole('DOCTOR')
+  api.get('/doctor/onboarding-status',auth,doctorOnly,reads,async(req,res)=>{
+    res.set('Cache-Control','private, no-store')
+    ok(res,await onboarding(store,req.account!))
+  })
+  api.patch('/doctor/profile',auth,doctorOnly,writes,async(req,res)=>{
+    const {qualifications,years,conditions,...fields}=professional.parse(req.body)
+    const userId=req.account!._id
+    const p=found(await store.doctors.findOne({userId}))
+    const result=await store.doctors.updateOne({_id:p._id,userId,updatedAt:p.updatedAt},
+      {$set:{...fields,listing:{...p.listing,qualifications,years,conditions},published:false,
+        updatedAt:new Date(Math.max(Date.now(),+p.updatedAt+1))}})
+    if(!result.matchedCount)throw new Problem(409,'Profile changed')
+    ok(res)
+  })
   api.post('/assistant',auth,patient,throttle(10),async(req,res)=>{
     const {message}=z.strictObject({message:z.string().trim().min(3).max(500),consent:z.literal(true)}).parse(req.body)
     if(!settings.assistant){ok(res,{kind:'offline'});return}
