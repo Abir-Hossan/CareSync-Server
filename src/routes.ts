@@ -192,11 +192,10 @@ export function routes(store:Store,settings:Settings,send?:Delivery){
   })
   api.get('/admin/publication-candidates',auth,admin,reads,async(_req,res)=>{
     const profiles=await store.doctors.find({verificationStatus:'verified'}).sort({professionalName:1}).limit(100).toArray()
-    const users=await store.users.find({_id:{$in:profiles.map(p=>p.userId)},role:'DOCTOR',accountStatus:'active'},
-      {projection:{_id:1,fullName:1,normalizedEmail:1}}).toArray()
-    const byId=new Map(users.map(u=>[u._id,u]))
-    ok(res,profiles.flatMap(p=>{
-      const u=byId.get(p.userId)
+    const users=await Promise.all(profiles.map(p=>store.users.findOne({_id:p.userId,role:'DOCTOR',accountStatus:'active'},
+      {projection:{_id:1,fullName:1,normalizedEmail:1}})))
+    ok(res,profiles.flatMap((p,index)=>{
+      const u=users[index]
       return u?[{userId:u._id,fullName:u.fullName,email:u.normalizedEmail,profileId:p._id,
         published:!!p.published,department:p.listing?.department??''}]:[]
     }))
