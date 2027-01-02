@@ -28,6 +28,19 @@ export async function googleLogin(store:Store,s:Settings,code:string,send=fetch)
   await store.sessions.insertOne({_id:digest(raw),userId:account._id,version:account.version,createdAt:new Date(),expiresAt:new Date(Date.now()+s.sessionMs)})
   return raw
 }
+export async function googleLink(store:Store,s:Settings,code:string,userId:string,send=fetch){
+  const info=await googleIdentity(code,s,send)
+  const account=await store.users.findOne({_id:userId,accountStatus:'active'})
+  if(!account||account.normalizedEmail!==info.email)throw new Problem(403,'Google account email must match your signed-in account')
+  const linked=await store.users.findOne({googleSubject:info.sub})
+  if(linked&&linked._id!==account._id)throw new Problem(409,'Google account is already linked elsewhere')
+  if(account.googleSubject&&account.googleSubject!==info.sub)throw new Problem(409,'A different Google account is already linked')
+  const updated=await store.users.findOneAndUpdate({_id:account._id,version:account.version,accountStatus:'active'},
+    {$set:{googleSubject:info.sub,emailVerified:true,updatedAt:new Date()}},{returnDocument:'after'})
+  if(!updated)throw new Problem(409,'Account changed during Google linking. Try again.')
+  return {id:updated._id,email:updated.normalizedEmail,linked:true}
+}
+
 export async function hostAvatar(avatar:string,key:string,send=fetch){
   if(!key)return null
   try{
