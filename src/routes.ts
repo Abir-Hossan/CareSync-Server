@@ -200,9 +200,13 @@ export function routes(store:Store,settings:Settings,send?:Delivery,assistantSen
     const key=id.parse(req.params.id)
     const {status}=z.strictObject({status:z.enum(['active','suspended'])}).parse(req.body)
     await atomic(store,req.account!,async session=>{
-      await lockClinic(store,session,key)
       const clinicRecord=found(await store.clinics.findOne({_id:key},{session}))
       if(clinicRecord.status===status)throw new Problem(409,'Clinic already has this status')
+      if(status==='suspended')await lockClinic(store,session,key)
+      else{
+        const locked=await store.clinics.updateOne({_id:key,status:'suspended'},{$inc:{bookingRevision:1}},{session})
+        if(!locked.matchedCount)conflict('Clinic status changed. Refresh and retry.')
+      }
       if(status==='suspended'){
         const now=new Date()
         const linked=await store.doctors.findOne({'listing.clinicIds':key},{session})
