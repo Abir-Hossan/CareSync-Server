@@ -18,7 +18,7 @@ import {clinicAccess,cookieValue,doctorOwner,forbidden,requireAuth,requireRole} 
 import {clinic,doctor,email,id,name,profileFields,safe} from './models.ts'
 import {onboarding,professional} from './onboarding.ts'
 import {assign,createClinic,found,review} from './provision.ts'
-import {inspectDoctorPublication,publishReviewed} from './publication.ts'
+import {publishReviewed} from './publication.ts'
 
 const ok=(res:Response,data:unknown=null)=>res.json({success:true,data})
 const makeThrottle=(limit:number,staging:boolean):RequestHandler=>{
