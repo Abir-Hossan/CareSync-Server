@@ -121,7 +121,7 @@ test('replica set scheduling, allocation, privacy and cancellation',async t=>{
   const oldFetch=globalThis.fetch
   const {payments}=await import('../src/payments.ts')
   const {default:express}=await import('express')
-  const sandbox={merchant:'fixture',merchantKey:'fixture',origin:'https://example.invalid',client:'https://example.invalid'}
+  const sandbox={merchant:'fixture',merchantKey:'fixture',sslBase:'https://sandbox.sslcommerz.com',origin:'https://example.invalid',client:'https://example.invalid'}
   const api=express().use('/api/payments',payments(store,sandbox)).listen(0,'127.0.0.1')
   await new Promise(resolve=>api.once('listening',resolve))
   let transaction,phase='FAILED',attempts=0
