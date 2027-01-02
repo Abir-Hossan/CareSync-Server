@@ -18,7 +18,7 @@ import {clinicAccess,cookieValue,doctorOwner,forbidden,requireAuth,requireRole} 
 import {clinic,doctor,email,id,name,profileFields,safe} from './models.ts'
 import {onboarding,professional} from './onboarding.ts'
 import {assign,createClinic,found,review} from './provision.ts'
-import {publishReviewed} from './publication.ts'
+import {inspectDoctorPublication,publishReviewed} from './publication.ts'
 
 const ok=(res:Response,data:unknown=null)=>res.json({success:true,data})
 const makeThrottle=(limit:number,staging:boolean):RequestHandler=>{
@@ -226,11 +226,10 @@ export function routes(store:Store,settings:Settings,send?:Delivery,assistantSen
   api.get('/admin/publication/:userId',auth,admin,reads,async(req,res)=>{
     const userId=id.parse(req.params.userId)
     const user=found(await store.users.findOne({_id:userId,role:'DOCTOR',accountStatus:'active'}))
-    const profile=found(await store.doctors.findOne({userId}))
-    const history=await store.publications.find({profileId:profile._id}).sort({at:-1}).limit(20).toArray()
-    ok(res,{...await onboarding(store,user),profileId:profile._id,updatedAt:profile.updatedAt,
-      clinicIds:profile.listing?.clinicIds??[],department:profile.listing?.department,feeCents:profile.listing?.feeCents,
-      history,decisions:user.decisions??[]})
+    const detail=await inspectDoctorPublication(store,userId)
+    const history=await store.publications.find({profileId:detail.profileId}).sort({at:-1}).limit(20).toArray()
+    ok(res,{...detail,...await onboarding(store,user),clinicIds:detail.listing?.clinicIds??[],
+      department:detail.listing?.department,feeCents:detail.listing?.feeCents,history,decisions:user.decisions??[]})
   })
   api.post('/admin/publication',auth,admin,writes,async(req,res)=>{
     ok(res,await atomic(store,req.account!,session=>publishReviewed(store,req.body,{session,actor:req.account!._id})))
