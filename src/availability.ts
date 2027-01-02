@@ -24,7 +24,7 @@ export async function atomic<T>(store:Store,actor:User,work:(s:ClientSession)=>P
       return work(session)
     },{readConcern:{level:'snapshot'},writeConcern:{w:'majority'},timeoutMS:10000}))
   }catch(e){
-    if(e instanceof Problem)throw e
+    if(e instanceof Problem||e instanceof z.ZodError)throw e
     if(e instanceof MongoServerError&&e.code===11000)conflict('This time is already reserved.')
     throw new Problem(503,'Scheduling unavailable. Check your schedule before retrying.')
   }

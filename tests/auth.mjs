@@ -164,10 +164,26 @@ test('four roles and anonymous access across all protected endpoints',async t=>{
   const status=id=>'admin/users/'+id+'/status'
   for(const u of [operator,doctor]){
     assert.equal((await login(u.email)).status,401)
-    assert.equal((await patch(status(u.id),{accountStatus:'active'},root)).status,200)
+    const approval={accountStatus:'active'}
+    if(u===doctor){
+      assert.equal((await patch(status(u.id),approval,root)).status,409)
+      approval.confirmed=true
+      approval.evidenceAt=(await call('admin/users/'+u.id+'/credential',null,root)).data.submittedAt
+    }
+    assert.equal((await patch(status(u.id),approval,root)).status,200)
   }
   const cookies=['',(await login(patient.email)).cookie,(await login(doctor.email)).cookie,(await login(operator.email)).cookie,root]
-  const make=cookie=>call('admin/clinics',{name:'Test clinic',description:'Test'},cookie)
+  for(const [i,c] of cookies.entries()){
+    const result=await call('doctor/onboarding-status',null,c)
+    assert.equal(result.status,[401,403,200,403,403][i])
+    if(i===2){
+      assert.equal(result.data.eligible,false)
+      assert.equal(JSON.stringify(result.data).includes('document'),false)
+    }
+    if(i!==4)assert.equal((await call('admin/publication',{},c)).status,i?403:401)
+  }
+  assert.equal((await call('admin/clinics',{name:'Incomplete clinic',description:'Test'},root)).status,400)
+  const make=cookie=>call('admin/clinics',{name:'Test clinic',description:'Test',city:'Dhaka',address:'Test street',timeZone:'Asia/Dhaka'},cookie)
   const clinic=(await make(root)).data,other=(await make(root)).data
   const assign=(cookie,userId=operator.id)=>call('admin/clinics/'+clinic._id+'/operators',{userId},cookie)
   assert.equal((await assign(root,patient.id)).status,404)
