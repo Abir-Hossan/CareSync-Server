@@ -74,11 +74,22 @@ export function config(env: NodeJS.ProcessEnv) {
   }
   const jwtKey=env.JWT_SECRET?.trim()||(production?'':localSigningKey)
   if(!/^[A-Za-z0-9_-]{43,128}$/.test(jwtKey)||jwtKey===key)throw Error('Invalid JWT_SECRET')
-  const origin=env.PUBLIC_API_ORIGIN?.trim()||''
-  if(staging&&origin&&origin!==stagingClient)throw Error('Unapproved staging API origin')
+  const origin=env.PUBLIC_API_ORIGIN?.trim()||(staging?stagingClient:'')
+  if(staging&&origin!==stagingClient)throw Error('Unapproved staging API origin')
   const googleId=env.GOOGLE_CLIENT_ID?.trim()||'',googleSecret=env.GOOGLE_CLIENT_SECRET?.trim()||''
   const merchant=env.SSL_STORE_ID?.trim()||'',merchantKey=env.SSL_STORE_PASSWORD?.trim()||''
-  if(staging&&[googleId,googleSecret,merchant,merchantKey,env.IMGBB_KEY,env.ASSISTANT_ENDPOINT,env.ASSISTANT_KEY,env.ASSISTANT_MODEL].some(Boolean))throw Error('Staging providers disabled')
+  const stageGoogle=env.CARESYNC_STAGING_GOOGLE_ENABLED
+  const stagePayments=env.CARESYNC_STAGING_PAYMENTS_ENABLED
+  const stageAssistant=env.CARESYNC_STAGING_ASSISTANT_ENABLED
+  const stageFlags=[stageGoogle,stagePayments,stageAssistant]
+  if(stageFlags.some(v=>v!==undefined&&v!=='true'&&v!=='false'))throw Error('Invalid staging provider flag')
+  if(!staging&&stageFlags.some(v=>v!==undefined))throw Error('Staging provider flags are staging-only')
+  if(staging){
+    if(!!(googleId||googleSecret)!==(stageGoogle==='true')||
+      !!(merchant||merchantKey)!==(stagePayments==='true')||
+      !!(env.ASSISTANT_ENDPOINT||env.ASSISTANT_KEY||env.ASSISTANT_MODEL)!==(stageAssistant==='true')||
+      env.IMGBB_KEY)throw Error('Staging provider flags and credentials must match')
+  }
   if(staging&&proxySecret===jwtKey)throw Error('Distinct proxy secret required')
   if(!!merchant!==!!merchantKey||!!googleId!==!!googleSecret)throw Error('Incomplete provider settings')
   if(merchant||googleId){
