@@ -112,8 +112,8 @@ test('transaction topology and restricted authenticated user before any index mu
   assert.ok(operations.includes('index')&&operations.includes('indexes'))
 })
 
-async function launch(t,settings,store=memory(),send,ready){
-  const app=createApp(settings,store,send,ready)
+async function launch(t,settings,store=memory(),send,ready,assistantSend){
+  const app=createApp(settings,store,send,ready,assistantSend)
   const server=app.listen(0,'127.0.0.1')
   await once(server,'listening');t.after(()=>server.close())
   const base='http://127.0.0.1:'+server.address().port+'/api'
@@ -189,7 +189,7 @@ test('enabled staging AI routes a consented patient to a published department',a
   const session=await login(store,{email:patient.email,password:patient.password},settings.sessionMs,settings.jwtKey)
   let calls=0
   const send=async(_url,_options)=>{calls++;return Response.json({choices:[{message:{content:'0'}}]})}
-  const {call}=await launch(t,settings,store,send)
+  const {call}=await launch(t,settings,store,undefined,undefined,send)
   const cookie='__Host-caresync='+session.raw
   const denied=await call('/assistant',{message:'I have a question about my heart',consent:false},cookie)
   assert.equal(denied.status,400)
