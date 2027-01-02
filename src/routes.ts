@@ -33,7 +33,7 @@ const makeThrottle=(limit:number,staging:boolean):RequestHandler=>{
   }
 }
 
-export function routes(store:Store,settings:Settings,send?:Delivery){
+export function routes(store:Store,settings:Settings,send?:Delivery,assistantSend:typeof fetch=fetch){
   const api=Router()
   const throttle=(limit:number)=>makeThrottle(limit,settings.staging)
   const cookie=settings.production?'__Host-caresync':'caresync'
@@ -222,7 +222,7 @@ export function routes(store:Store,settings:Settings,send?:Delivery){
     const {message}=z.strictObject({message:z.string().trim().min(3).max(500),consent:z.literal(true)}).parse(req.body)
     if(!settings.assistant){ok(res,{kind:'offline'});return}
     const {departments}=await directory(store,filters.parse({}))
-    ok(res,await suggest(settings.assistant,message,departments))
+    ok(res,await suggest(settings.assistant,message,departments,assistantSend))
   })
   api.get('/consultations',auth,doctorOnly,reads,async(req,res)=>{
     ok(res,await queue(store,req.account!._id))
