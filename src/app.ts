@@ -35,7 +35,7 @@ export function createApp(settings: Settings,store:Store,send?:Delivery,ready?:(
   app.set('trust proxy',proxyTrust(settings.proxyIps))
   app.use(helmet())
   if(settings.staging)app.use(stagingProxy(settings))
-  if(!settings.staging)app.use('/api/payments',payments(store,settings))
+  if(!settings.staging||!!settings.merchant)app.use('/api/payments',payments(store,settings))
   app.use((req,res,next) => {
     res.on('finish', () => {
       if (settings.level === 'info' || res.statusCode >= 500)
