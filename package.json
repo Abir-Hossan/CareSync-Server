@@ -13,7 +13,7 @@
     "mongo:local": "node scripts/local-mongo.mjs",
     "lint": "eslint src --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/assistant.mjs tests/analytics.mjs tests/stages.mjs tests/api.mjs tests/auth.mjs tests/directory.mjs tests/appointments.mjs tests/payments.mjs tests/staging.mjs",
+    "test": "node --test tests/assistant.mjs tests/analytics.mjs tests/stages.mjs tests/api.mjs tests/auth.mjs tests/directory.mjs tests/appointments.mjs tests/payments.mjs tests/providers.mjs tests/staging.mjs",
     "test:appointments": "node --test tests/appointments.live.mjs",
     "test:appointments:atlas": "node tests/appointments.atlas.mjs",
     "test:atlas": "node tests/atlas.mjs",
