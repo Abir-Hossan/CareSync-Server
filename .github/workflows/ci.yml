@@ -1,0 +1,37 @@
+name: CareSync Server CI
+
+on:
+  push:
+    branches: [staging-proxy-implementation]
+  pull_request:
+    branches: [staging-proxy-implementation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: caresync-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.15.1
+          cache: npm
+      - name: Pin npm
+        run: npm install --global npm@12.2.3
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit and API tests
+        run: npm test
+      - name: Production build
+        run: npm run build
