@@ -196,9 +196,29 @@ export function routes(store:Store,settings:Settings,send?:Delivery,assistantSen
   api.patch('/admin/users/:id/status',auth,admin,async(req,res)=>{
     ok(res,await review(store,req.account!._id,id.parse(req.params.id),req.body))
   })
+  api.patch('/admin/clinics/:id/status',auth,admin,writes,async(req,res)=>{
+    const key=id.parse(req.params.id)
+    const {status}=z.strictObject({status:z.enum(['active','suspended'])}).parse(req.body)
+    await atomic(store,req.account!,async session=>{
+      await lockClinic(store,session,key)
+      const clinicRecord=found(await store.clinics.findOne({_id:key},{session}))
+      if(clinicRecord.status===status)throw new Problem(409,'Clinic already has this status')
+      if(status==='suspended'){
+        const now=new Date()
+        const linked=await store.doctors.findOne({'listing.clinicIds':key},{session})
+        const upcoming=await store.appointments.findOne({clinicId:key,state:{$in:['pending','confirmed']},startAt:{$gt:now}},{session})
+        if(linked||upcoming)throw new Problem(409,'Remove doctor listings and resolve future bookings before suspending this clinic')
+        await store.operators.deleteMany({clinicId:key},{session})
+      }
+      const updated=await store.clinics.findOneAndUpdate({_id:key,status:clinicRecord.status},
+        {$set:{status,updatedAt:new Date()}},{session,returnDocument:'after'})
+      found(updated)
+    })
+    ok(res,{id:key,status})
+  })
   api.get('/admin/management',auth,admin,reads,async(_req,res)=>{
     const [clinics,users,assignments]=await Promise.all([
-      store.clinics.find({status:'active'},{projection:{_id:1,name:1,address:1,city:1,description:1,status:1,timeZone:1}}).sort({name:1}).limit(100).toArray(),
+      store.clinics.find({status:{$in:['active','suspended']}},{projection:{_id:1,name:1,address:1,city:1,description:1,status:1,timeZone:1}}).sort({name:1}).limit(100).toArray(),
       store.users.find({role:{$ne:'ADMIN'},accountStatus:{$in:['active','suspended']}},
         {projection:{_id:1,role:1,accountStatus:1,fullName:1,normalizedEmail:1}})
         .sort({fullName:1,_id:1}).limit(100).toArray(),
